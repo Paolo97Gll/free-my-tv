@@ -1,53 +1,264 @@
 #!/usr/bin/env bash
 # Sets Free My TV up as the home screen of this PC (Debian 12+ and Ubuntu with GNOME; others with the same packages):
 #
-#   linux/install.sh             # packages, the controller's and CEC's system settings, the app, start with the session
-#   linux/install.sh --remove    # takes this user's start-up entry away (the system settings stay; see the README)
+#   linux/install.sh                    # packages, the controller's and CEC's system settings, the app, start with the session
+#   linux/install.sh --remove           # only stops it starting with the session (everything else stays)
+#   linux/install.sh --uninstall        # undoes all of the install: back to how the PC was before it
+#   linux/install.sh --uninstall --purge   # ...and Free My TV's own data too (Home Settings, the TMDB key, apps.json)
+#   add --yes to answer the questions with yes
 #
-# It asks for sudo for the system part: the packages (v4l-utils for cec-ctl, python3-evdev for padkeys.py), the udev
-# rule (linux/udev), uinput loaded at boot, and CEC over DisplayPort kept while the TV sleeps. The app itself runs from
-# this folder: build again (python3 linux/build.py) after changing config.properties or pulling a new version.
+# It asks for sudo for the system part: the packages (v4l-utils for cec-ctl, python3-evdev for padkeys.py, Node.js),
+# the udev rule (linux/udev), uinput loaded at boot, and CEC over DisplayPort kept while the TV sleeps. The app itself
+# runs from this folder: build again (python3 linux/build.py) after changing config.properties or pulling a new version.
+#
+# Everything it changes is written down in ~/.local/state/freemytv/install.log as it happens: the packages that weren't
+# there before (only those go again), the files it made, a copy of any file it replaced, and the kernel setting it
+# changed with its old value. --uninstall reads that and undoes each one. Running the install again adds to it.
+# What it can't undo: packages apt upgraded to install the new ones stay at their new version.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 AUTOSTART="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/freemytv.desktop"
 APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/freemytv"
+LOG="$STATE/install.log"
+BACKUP="$STATE/backup"
+PACKAGES="v4l-utils python3-evdev nodejs npm"
+CEC_PARAM=/sys/module/drm_display_helper/parameters/drm_dp_cec_unregister_delay
+# Electron keeps the page's data (localStorage: Home Settings, the TMDB key) under the app's name.
+APP_DATA="${XDG_CONFIG_HOME:-$HOME/.config}/Free My TV"
+USER_APPS="${XDG_CONFIG_HOME:-$HOME/.config}/freemytv"
 
-if [ "${1:-}" = --remove ]; then
-  rm -f "$AUTOSTART" "$APPS_DIR/freemytv.desktop"
-  echo "Free My TV no longer starts with the session."
-  exit 0
-fi
-
-echo "== Packages"
-need=""
-for p in v4l-utils python3-evdev nodejs npm; do
-  dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"
+mode=install yes=false purge=false
+for arg in "$@"; do
+  case "$arg" in
+    --remove) mode=remove ;;
+    --uninstall) mode=uninstall ;;
+    --purge) purge=true ;;
+    --yes|-y) yes=true ;;
+    *) echo "Usage: linux/install.sh [--remove | --uninstall [--purge]] [--yes]" >&2; exit 2 ;;
+  esac
 done
-if [ -n "$need" ]; then sudo apt-get install -y $need; else echo "Already there."; fi
+if $purge && [ "$mode" != uninstall ]; then echo "--purge goes with --uninstall." >&2; exit 2; fi
 
-echo "== System settings"
-sudo install -m 644 linux/udev/70-freemytv.rules /etc/udev/rules.d/70-freemytv.rules
-echo uinput | sudo tee /etc/modules-load.d/freemytv.conf >/dev/null
-sudo modprobe uinput || true
-# CEC through a DisplayPort adapter: its /dev/cecN goes ~1 s after the TV's hotplug drops (the TV on standby), and the
-# remote with it. 1000 or more keeps it (the kernel's drm_dp_cec.c). Set now, and at every boot.
-echo "options drm_display_helper drm_dp_cec_unregister_delay=1000" | sudo tee /etc/modprobe.d/freemytv-cec.conf >/dev/null
-param=/sys/module/drm_display_helper/parameters/drm_dp_cec_unregister_delay
-if [ -e "$param" ]; then echo 1000 | sudo tee "$param" >/dev/null || true; fi
-command -v update-initramfs >/dev/null && sudo update-initramfs -u >/dev/null || true
-sudo udevadm control --reload-rules
-sudo udevadm trigger
+# MARK: - The record
 
-echo "== The app"
-python3 linux/build.py
-(cd linux/electron && npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund)
+logged() { [ -f "$LOG" ] && grep -qxF -- "$1" "$LOG"; }
+note() { make_state; logged "$1" || printf '%s\n' "$1" >> "$LOG"; }
+entries() { [ -f "$LOG" ] && sed -n "s/^$1 //p" "$LOG" || true; }   # the rest of each line that starts with $1
+backup_of() { printf '%s/%s' "$BACKUP" "$(printf '%s' "$1" | sed 's#/#%#g')"; }
+as_for() { case "$1" in "$HOME"/*) ;; *) printf sudo ;; esac; }   # files outside the home folder need sudo
 
-mkdir -p "$(dirname "$AUTOSTART")" "$APPS_DIR"
-exec_line="\"$ROOT/linux/electron/node_modules/.bin/electron\" \"$ROOT/linux/electron\""
-sed -e "s#@EXEC@#$exec_line#" -e "s#@ICON@#$ROOT/tizen/icon.png#" linux/freemytv.desktop > "$AUTOSTART"
-cp "$AUTOSTART" "$APPS_DIR/freemytv.desktop"
+# The folders that aren't there yet on the way to $1, the outermost first.
+missing_dirs() { local d="$1"; while [ ! -d "$d" ]; do printf '%s\n' "$d"; d="$(dirname "$d")"; done | sed '1!G;h;$!d'; }
 
-echo
-echo "Done. Free My TV starts with your session from now on (or now: Free My TV in the app list)."
-echo "CEC: $(ls /dev/cec* 2>/dev/null | tr '\n' ' ' || true)$(ls /dev/cec* >/dev/null 2>&1 || echo 'no /dev/cec device: the TV remote needs a CEC-capable adapter (see the README)')"
+# A folder, and its parents, made and written down where they weren't there: the uninstall takes them away if empty.
+make_dir() {
+  local d as
+  as="$(as_for "$1")"
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    $as mkdir "$d"
+    note "dir $d"
+  done <<< "$(missing_dirs "$1")"
+}
+
+# The record's own folder (~/.local/state/freemytv): the folders made for it are written in it once it exists.
+make_state() {
+  [ -d "$STATE" ] && return 0
+  local made
+  made="$(missing_dirs "$STATE")"
+  mkdir -p "$STATE"
+  [ -z "$made" ] || printf '%s\n' "$made" | sed 's/^/dir /' >> "$LOG"
+}
+
+confirm() {
+  $yes && return 0
+  local answer
+  read -r -p "$1 [y/N] " answer < /dev/tty || return 1
+  case "$answer" in y|Y|yes|Yes|s|S|si|Si|sì) return 0 ;; *) return 1 ;; esac
+}
+
+# Installs a file where it goes. The first time: a copy of what was there (if anything) and a note that it's ours.
+put() {
+  local src="$1" dest="$2" as
+  as="$(as_for "$dest")"
+  if ! logged "file $dest"; then
+    if [ -e "$dest" ]; then
+      make_state
+      mkdir -p "$BACKUP"
+      $as cat "$dest" > "$(backup_of "$dest")"
+      note "backup $dest"
+    fi
+    note "file $dest"
+  fi
+  make_dir "$(dirname "$dest")"
+  $as install -m 644 "$src" "$dest"
+}
+
+installed_packages() { dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk '$1 == "ii" {print $2}' | sort; }
+
+# MARK: - Install
+
+# Not named install: that would shadow the install command the functions here use.
+
+do_install() {
+  local tmp
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' RETURN
+
+  echo "== Packages"
+  local need="" p
+  for p in $PACKAGES; do dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"; done
+  if [ -n "$need" ]; then
+    installed_packages > "$tmp/before"
+    # Without what they only recommend: Debian's npm recommends a compiler, git and eslint (hundreds of packages).
+    sudo apt-get install -y --no-install-recommends $need
+    installed_packages > "$tmp/after"
+    # Every package that came with them (their dependencies too): the uninstall takes those away, and only those.
+    for p in $(comm -13 "$tmp/before" "$tmp/after"); do note "package $p"; done
+  else
+    echo "Already there."
+  fi
+
+  echo "== System settings"
+  put linux/udev/70-freemytv.rules /etc/udev/rules.d/70-freemytv.rules
+  echo uinput > "$tmp/uinput.conf"
+  put "$tmp/uinput.conf" /etc/modules-load.d/freemytv.conf
+  if ! lsmod 2>/dev/null | grep -q '^uinput ' && [ ! -d /sys/module/uinput ]; then
+    sudo modprobe uinput 2>/dev/null && note "module uinput" || true
+  fi
+  # CEC through a DisplayPort adapter: its /dev/cecN goes ~1 s after the TV's hotplug drops (the TV on standby), and
+  # the remote with it. 1000 or more keeps it (the kernel's drm_dp_cec.c). Set now, and at every boot.
+  echo "options drm_display_helper drm_dp_cec_unregister_delay=1000" > "$tmp/cec.conf"
+  put "$tmp/cec.conf" /etc/modprobe.d/freemytv-cec.conf
+  if [ -e "$CEC_PARAM" ]; then
+    local old
+    old="$(cat "$CEC_PARAM")"
+    [ -n "$(entries param)" ] || note "param $CEC_PARAM $old"
+    echo 1000 | sudo tee "$CEC_PARAM" >/dev/null || true
+  fi
+  if command -v update-initramfs >/dev/null; then sudo update-initramfs -u >/dev/null && note "initramfs" || true; fi
+  if command -v udevadm >/dev/null; then sudo udevadm control --reload-rules; sudo udevadm trigger; fi
+
+  echo "== The app"
+  python3 linux/build.py
+  (cd linux/electron && { npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund; })
+
+  local exec_line="\"$ROOT/linux/electron/node_modules/.bin/electron\" \"$ROOT/linux/electron\""
+  sed -e "s#@EXEC@#$exec_line#" -e "s#@ICON@#$ROOT/tizen/icon.png#" linux/freemytv.desktop > "$tmp/freemytv.desktop"
+  put "$tmp/freemytv.desktop" "$AUTOSTART"
+  put "$tmp/freemytv.desktop" "$APPS_DIR/freemytv.desktop"
+
+  echo
+  echo "Done. Free My TV starts with your session from now on (or now: Free My TV in the app list)."
+  echo "What changed is in $LOG; linux/install.sh --uninstall undoes it."
+  if ls /dev/cec* >/dev/null 2>&1; then
+    echo "CEC: $(ls /dev/cec* | tr '\n' ' ')"
+  else
+    echo "CEC: no /dev/cec device: the TV remote needs a CEC-capable adapter (see the README)."
+  fi
+}
+
+# MARK: - Uninstall
+
+# Installs made before the record existed: these files have names only Free My TV uses.
+LEGACY_FILES="/etc/udev/rules.d/70-freemytv.rules /etc/modules-load.d/freemytv.conf /etc/modprobe.d/freemytv-cec.conf"
+
+do_uninstall() {
+  local files packages=() keep=() p f
+  if [ -f "$LOG" ]; then
+    files="$(entries file)"
+  else
+    echo "No install record ($LOG): an install from before it existed."
+    echo "Its files go; the packages stay, since there's no telling which ones it added."
+    files="$(printf '%s\n' $LEGACY_FILES "$AUTOSTART" "$APPS_DIR/freemytv.desktop")"
+  fi
+  for p in $(entries package); do dpkg -s "$p" >/dev/null 2>&1 && packages+=("$p"); done
+
+  # The packages: only when removing them takes nothing else away (nothing installed since depends on them).
+  if [ ${#packages[@]} -gt 0 ]; then
+    local extra
+    # Compared without the architecture (dpkg names libc6:amd64 where apt says libc6).
+    extra="$(LC_ALL=C apt-get -s purge "${packages[@]}" 2>/dev/null | awk '$1 == "Purg" || $1 == "Remv" {print $2}' \
+      | sed 's/:.*//' | sort -u | comm -23 - <(printf '%s\n' "${packages[@]}" | sed 's/:.*//' | sort -u) || true)"
+    if [ -n "$extra" ]; then
+      echo "The packages Free My TV installed stay: removing them would also remove $(echo $extra), installed since."
+      keep=("${packages[@]}")
+      packages=()
+    fi
+  fi
+
+  echo "This undoes the Free My TV install:"
+  echo "  - start-up entry and app list entry, udev rule, uinput at boot, the CEC setting"
+  [ ${#packages[@]} -gt 0 ] && echo "  - the packages it installed (${#packages[@]}): ${packages[*]}"
+  echo "  - the built app (out/linux) and its downloads (linux/electron/node_modules)"
+  $purge && echo "  - Free My TV's data: Home Settings, the TMDB key, ~/.config/freemytv (apps.json)"
+  confirm "Go ahead?" || { echo "Nothing changed."; exit 1; }
+
+  local etc_udev=false initramfs=false
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    local as
+    as="$(as_for "$f")"
+    case "$f" in /etc/udev/*) etc_udev=true ;; /etc/modprobe.d/*|/etc/modules-load.d/*) initramfs=true ;; esac
+    if logged "backup $f" && [ -f "$(backup_of "$f")" ]; then
+      $as install -m 644 "$(backup_of "$f")" "$f"
+      echo "Put back: $f"
+    elif [ -e "$f" ]; then
+      $as rm -f "$f"
+      echo "Removed: $f"
+    fi
+  done <<< "$files"
+
+  # The kernel's CEC setting as it was (from the next boot it's the default anyway, with our file gone).
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    local path="${line% *}" value="${line##* }"
+    if [ -e "$path" ]; then echo "$value" | sudo tee "$path" >/dev/null || true; fi
+  done <<< "$(entries param)"
+  logged "module uinput" && { sudo modprobe -r uinput 2>/dev/null || true; }
+  if { logged initramfs || $initramfs; } && command -v update-initramfs >/dev/null; then sudo update-initramfs -u >/dev/null || true; fi
+  if $etc_udev && command -v udevadm >/dev/null; then sudo udevadm control --reload-rules; sudo udevadm trigger; fi
+
+  if [ ${#packages[@]} -gt 0 ]; then
+    sudo apt-get purge -y "${packages[@]}"
+  fi
+
+  rm -rf "$ROOT/out/linux" "$ROOT/linux/electron/node_modules"
+  rmdir "$ROOT/out" 2>/dev/null || true   # only when no other build is there
+  if $purge; then
+    rm -rf "$APP_DATA" "$USER_APPS"
+  fi
+
+  local dirs d
+  dirs="$(entries dir)"
+  if [ ${#keep[@]} -gt 0 ]; then
+    # Kept for next time: the packages are still ours to take away once nothing else needs them.
+    local rest
+    rest="$(mktemp)"
+    { printf 'package %s\n' "${keep[@]}"; [ -z "$dirs" ] || printf '%s\n' "$dirs" | sed 's/^/dir /'; } > "$rest"
+    rm -rf "$STATE"
+    mkdir -p "$STATE"
+    mv "$rest" "$LOG"
+  else
+    rm -rf "$STATE"
+  fi
+  # The folders the install made, the innermost first, where nothing else has gone in since.
+  while IFS= read -r d; do
+    [ -n "$d" ] || continue
+    $(as_for "$d") rmdir "$d" 2>/dev/null || true
+  done <<< "$(printf '%s\n' "$dirs" | sed '1!G;h;$!d')"
+  echo
+  echo "Free My TV is uninstalled.$($purge || echo ' Its data stays in ~/.config ("Free My TV", freemytv): --uninstall --purge takes it too.')"
+}
+
+case "$mode" in
+  install) do_install ;;
+  remove)
+    rm -f "$AUTOSTART" "$APPS_DIR/freemytv.desktop"
+    echo "Free My TV no longer starts with the session (linux/install.sh --uninstall undoes the rest)."
+    ;;
+  uninstall) do_uninstall ;;
+esac
