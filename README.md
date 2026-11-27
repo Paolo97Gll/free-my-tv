@@ -9,7 +9,7 @@
 Trending picks from your own apps, the weather at a glance, and a look that follows the sunset.<br>
 Open source. Built with Claude Code. One button to undo.
 
-[**freemytv.io**](https://freemytv.io) · [Install](#install) · [LG TVs](#lg-tvs-webos) · [Samsung TVs](#samsung-tvs-tizen) · [Any TV](#any-tv) · [Make it yours](#make-it-yours)
+[**freemytv.io**](https://freemytv.io) · [Install](#install) · [LG TVs](#lg-tvs-webos) · [Samsung TVs](#samsung-tvs-tizen) · [Linux PC](#a-linux-pc-on-the-tv) · [Any TV](#any-tv) · [Make it yours](#make-it-yours)
 
 <img src=".github/preview.webp" width="880" alt="The Free My TV home screen: a glass shelf of apps, trending picks, and a drawer with the weather and crypto prices">
 
@@ -149,6 +149,31 @@ You need a Samsung TV on Tizen, from 2015 or newer, and a computer on the same W
 TizenBrew Installer said *Package installed*, but Free My TV isn't on the TV? It can say that when the TV refused the app (#490); `python3 tizen/install.py <TV IP>`, with the release's `FreeMyTV-tizen.wgt` in this repository's folder, shows the TV's own answer. `download failed[116]` there means the TV has too little free storage left for apps: delete some you don't use (on 2020 and newer TVs, *Settings* → *Support* → *Device Care* → *Manage Storage*; about 70 MB free was enough on a 2020 TU7020), restart the TV, then install again.
 
 This build takes your city from the TV's time zone (change it in *Home Settings* → *City*), and for the trending picks you type your [TMDB key](#the-tmdb-key) in *Home Settings* → *TMDB key*. To build it with your own `config.properties` instead, open the folder in Claude Code and say *"Install Free My TV on my Samsung TV at 192.168.1.50. I live in Lisbon."* It sets up Samsung's tools, and on 2023 and newer TVs you sign in to your Samsung account in the browser to make the certificate. Your signed build installs with `python3 tizen/install.py 192.168.1.50`, which needs only Python: no Tizen Studio, and no Rosetta on Apple Silicon Macs.
+
+## A Linux PC on the TV
+
+The same home screen for a PC on the TV's HDMI: a small Linux box becomes the TV's home, run from the sofa with a game controller (an 8BitDo, an Xbox or a PlayStation pad) or, where the PC has HDMI-CEC, the TV's own remote. The shelf holds the PC's apps from [linux/apps.json](linux/apps.json) (Moonlight, Stremio, Kodi and Plex HTPC, as Flatpaks or installed packages, whichever the PC has). It runs in Electron and scales to the screen, 1080p, 1440p or 4K.
+
+Tested on Debian 13 with GNOME; other distributions work with the same packages.
+
+1. **Install the apps** you want on the shelf, for example Moonlight and Stremio from Flathub:
+   ```bash
+   flatpak install flathub com.moonlight_stream.Moonlight com.stremio.Stremio
+   ```
+2. **Install Free My TV** from this folder. It asks for sudo once, for the packages (`v4l-utils`, `python3-evdev`, Node.js) and the system settings below, then builds the app and starts it with your session:
+   ```bash
+   linux/install.sh
+   ```
+   Fill in `config.properties` first if you want your city and your [TMDB key](#the-tmdb-key) built in (or type them later in *Home Settings*). To try it in a window first: `python3 linux/build.py`, then `npm install` and `npm start -- --windowed` in `linux/electron` (`--size=2560x1440` shows it as a 1440p TV would).
+3. **Make the PC a TV box** in GNOME's settings: *Users* → *Automatic Login* on, and *Power* → *Screen Blank* to your liking. The TV's picture then starts on Free My TV when the PC turns on.
+
+**The controller:** the d-pad or the left stick move, A opens, B goes back. In an app, the app has the controller to itself (Moonlight passes it to your games); a long press of the controller's Home button closes the app and brings Free My TV back. Stremio is run with the keyboard, so while it's open the controller types its keys (arrows, Enter, Escape; X is play and pause, Y full screen), through `linux/padkeys.py`. An app closed in any other way brings Free My TV back too.
+
+**Your own apps:** copy [linux/apps.json](linux/apps.json) to `~/.config/freemytv/apps.json` and edit it. Each app has an `id`, a `title`, the command to run as `exec` (a list), a `color` or an `icon` (a full path to a picture), and `"keys": true` for apps that need the controller as keys. Only apps whose command is installed show. Pick apps that close when you leave them: one that stays in the background (Steam) would keep Free My TV hidden until the Home button closes it.
+
+**The TV's remote (HDMI-CEC):** a PC's HDMI port, and DisplayPort, rarely carry CEC. Through a DisplayPort to HDMI adapter it works only with an active adapter that passes CEC on (DP CEC tunneling: a Parade PS176/PS186 or MegaChips 2900 chip, such as the Club3D CAC-1080 or CableCreation CD0712) on an Intel, AMD or nouveau driver; plain or passive adapters don't. With the TV on, `ls /dev/cec*` shows whether the PC has it. If it does, Free My TV turns the TV on and onto the PC at start, and the remote's arrows, OK and Back move it and the apps it opens (install.sh keeps CEC through the TV's standby). If not, a USB CEC adapter on the HDMI cable (Pulse-Eight's, set up as the kernel's CEC documentation says) gives the same `/dev/cec0`. The PC doesn't switch the TV's inputs, so the Live TV and HDMI buttons don't show there.
+
+`linux/install.sh --remove` takes the start-up entry away. The system settings it made are `/etc/udev/rules.d/70-freemytv.rules`, `/etc/modules-load.d/freemytv.conf` and `/etc/modprobe.d/freemytv-cec.conf`.
 
 ## Settings
 

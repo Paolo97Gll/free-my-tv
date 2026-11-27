@@ -1,0 +1,68 @@
+[
+  {
+    "id": "com.moonlight_stream.Moonlight",
+    "title": "Moonlight",
+    "color": "#3C3F46",
+    "exec": [
+      "flatpak",
+      "run",
+      "com.moonlight_stream.Moonlight"
+    ]
+  },
+  {
+    "id": "com.stremio.Stremio",
+    "title": "Stremio",
+    "color": "#7B5BF5",
+    "exec": [
+      "flatpak",
+      "run",
+      "com.stremio.Stremio"
+    ],
+    "keys": true
+  },
+  {
+    "id": "moonlight",
+    "title": "Moonlight",
+    "color": "#3C3F46",
+    "exec": [
+      "moonlight"
+    ]
+  },
+  {
+    "id": "stremio",
+    "title": "Stremio",
+    "color": "#7B5BF5",
+    "exec": [
+      "stremio"
+    ],
+    "keys": true
+  },
+  {
+    "id": "tv.plex.PlexHTPC",
+    "title": "Plex",
+    "icon": "icons/plex.svg",
+    "exec": [
+      "flatpak",
+      "run",
+      "tv.plex.PlexHTPC"
+    ]
+  },
+  {
+    "id": "kodi",
+    "title": "Kodi",
+    "color": "#17B2E7",
+    "exec": [
+      "kodi"
+    ]
+  },
+  {
+    "id": "tv.kodi.Kodi",
+    "title": "Kodi",
+    "color": "#17B2E7",
+    "exec": [
+      "flatpak",
+      "run",
+      "tv.kodi.Kodi"
+    ]
+  }
+]

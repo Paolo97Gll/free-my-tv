@@ -2,6 +2,8 @@
  * The TV's side of the web home screen: its apps, opening one, its inputs, its settings, the Back key, its time zone.
  *  - LG webOS: the TV's service bus (Luna), the same calls LG's launcher makes.
  *  - Samsung Tizen: Tizen's web APIs (tizen.application for the apps, tizen.tvwindow for the inputs).
+ *  - Linux: a PC on the TV's HDMI, in the Electron shell of linux/electron (its preload gives window.fmtvHost): the apps
+ *    from linux/apps.json, opened as programs, and the TV's inputs over HDMI-CEC where the PC has it.
  *  - A desktop browser: a stand-in with sample apps, so the screen can be previewed and tested on a computer.
  * Plain ES5: older TVs run a Chromium from 2015-2017 (webOS 3 and 4, Tizen 3).
  */
@@ -10,6 +12,7 @@ var TV = (function () {
 
   var webos = typeof window.PalmServiceBridge !== 'undefined';
   var samsung = !webos && typeof window.tizen !== 'undefined' && !!window.tizen.application;
+  var host = !webos && !samsung && window.fmtvHost ? window.fmtvHost : null;   // Linux (linux/electron/preload.js)
   var calls = [];   // a bridge is collected if nothing holds it before its reply arrives
   var tizen2 = samsung && /Tizen 2\./.test(navigator.userAgent);
   // 2017 and 2018 Samsungs (Tizen 3 and 4) freeze opening their settings from an app (MU6100, MU6122, NU7400, #257).
@@ -598,6 +601,12 @@ var TV = (function () {
       property('WIFI_NETWORK', function (v) {
         if (v.status === 'ON' && v.ipAddress && !out.ip) out.ip = v.ipAddress;
       });
+    } else if (host) {
+      wait();
+      host.about(function (info) {
+        if (info) out = info;
+        finish();
+      });
     } else {
       out = {model: 'OLED55C1', firmware: '03.33.85', system: 'webOS 6.0', version: 'preview', ip: '192.168.1.50'};
     }
@@ -697,14 +706,14 @@ var TV = (function () {
   // MARK: - The TV, whichever it is
 
   return {
-    name: webos ? 'webos' : samsung ? 'tizen' : 'browser',
+    name: webos ? 'webos' : samsung ? 'tizen' : host ? 'linux' : 'browser',
 
     /**
      * Whether an app can open the TV's settings. Not on Tizen 2 (a 2016 KU6300): the "settings" request and
      * org.tizen.menu both answer success and nothing shows, and the remote API ignores MENU and HOME. Nor on Tizen 3
      * and 4, where org.tizen.menu freezes the TV (#257): the remote's own Settings button still works there.
      */
-    canOpenSettings: !tizen2 && !tizen34,
+    canOpenSettings: host ? !!host.canOpenSettings : !tizen2 && !tizen34,
 
     /** Whether a pick of this service ("prime") can open on its title here: Watchmode is asked only then. */
     takesTitle: function (service) { return samsung && !!TITLE_LINKS[service]; },
@@ -716,6 +725,7 @@ var TV = (function () {
     /** Installed apps, as the TV's launcher lists them: [{id, title, icon, color}]. */
     apps: function (done) {
       if (samsung) { samsungApps(done); return; }
+      if (host) { host.apps(done); return; }
       if (!webos) {
         done(SAMPLE.map(function (s) { return {id: s[0], title: s[1], icon: '', color: s[2]}; }));
         return;
@@ -770,6 +780,7 @@ var TV = (function () {
         }
         return;
       }
+      if (host) { host.launch(id, params || null, function (ok) { if (done) done(!!ok); }); return; }
       if (!webos) {
         if (done) setTimeout(function () { done(true); }, 0);
         return;
@@ -782,6 +793,7 @@ var TV = (function () {
     /** The antenna and HDMI inputs; `connected` when the TV says a device is on (when it tells). */
     inputs: function (done) {
       if (samsung) { samsungInputs(done); return; }
+      if (host) { host.inputs(done); return; }   // the TV's inputs over HDMI-CEC, or none without it
       var list = INPUTS.map(function (x) { return {id: x.id, key: x.key, label: x.label, symbol: x.symbol, connected: true}; });
       if (!webos) {
         list[2].connected = false;
@@ -810,6 +822,7 @@ var TV = (function () {
     /** The TV's own settings; done(ok). */
     settings: function (done) {
       if (samsung) samsungSettings(done);
+      else if (host) host.settings(function (ok) { if (done) done(!!ok); });
       else this.launch('com.palm.app.settings', null, done);
     },
 

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Free My TV
+Comment=The TV's home screen
+Exec=@EXEC@
+Icon=@ICON@
+Terminal=false
+Categories=AudioVideo;
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=2

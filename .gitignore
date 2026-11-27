@@ -7,6 +7,7 @@ webos-apps.local.json
 webos-icons.local/
 
 # Build output
+linux/electron/node_modules/
 out/
 *.apk
 *.ipk

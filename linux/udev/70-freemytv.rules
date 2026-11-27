@@ -1,0 +1,6 @@
+# Free My TV on Linux (linux/install.sh puts this in /etc/udev/rules.d).
+# /dev/uinput for whoever is logged in at the screen: linux/padkeys.py types keys through it for apps that take the
+# keyboard, not a controller (Stremio).
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
+# 8BitDo controllers (USB vendor 2dc8), in any mode: their raw HID nodes too, for apps that read controllers that way.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2dc8", TAG+="uaccess"

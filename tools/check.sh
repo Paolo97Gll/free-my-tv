@@ -47,6 +47,9 @@ if [ "$what" = all ] || [ "$what" = web ]; then
     echo "web/ uses CSS older TVs don't have (above)." >&2
     exit 1
   fi
+  # The Linux shell (linux/electron) runs on Electron's own Node, so only its syntax is checked here.
+  for f in linux/electron/*.js; do node --check "$f"; done
+  python3 -m py_compile linux/build.py linux/padkeys.py
 fi
 
 echo "All checks passed."

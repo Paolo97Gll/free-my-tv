@@ -62,7 +62,9 @@
    * band (#399).
    */
   function fit() {
-    var s = TV.name !== 'browser' ? window.innerWidth / 1920 : Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    // A PC's screen (Linux) may not be 16:9, nor a browser's window: there all of the stage stays in view.
+    var tv = TV.name !== 'browser' && TV.name !== 'linux';
+    var s = tv ? window.innerWidth / 1920 : Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
     stage.style.webkitTransform = stage.style.transform = s === 1 ? '' : 'scale(' + s + ')';
   }
 
@@ -498,6 +500,7 @@
     for (var b = 0; b < 3; b++) {
       var r = el('button', 'round' + (b === 2 ? ' last' : ''), buttons);
       startAt(r, 1596 + 88 * b);   // the buttons sit at the end edge of the screen: the right, or the left when mirrored
+      if (b < 2 && !inputs.length) r.style.display = 'none';   // a TV that lists no inputs (a PC, Linux): Settings alone
       sym(defs[b][0], r);
       el('div', 'tip', r, defs[b][1]);
       hover(r, Z.TOP, 3 + b);
@@ -521,7 +524,7 @@
     var holder = $('cards');
     setClass(body, 'no-picks', !list.length);
     setClass(body, 'no-key', !Data.hasKey());   // as on Android: no title or tabs that could never show anything
-    if (!Data.hasKey() && st.zone === Z.TOP && st.top < 3) st.top = 3;
+    if (!Data.hasKey() && st.zone === Z.TOP && st.top < firstButton()) st.top = firstButton();
     var same = list.length === cards.length;
     for (var i = 0; same && i < list.length; i++) same = list[i].id === cards[i].id && list[i].backdrop === cards[i].backdrop && list[i].meta === cards[i].meta;
     if (same && holder.children.length === list.length) return;
@@ -948,9 +951,11 @@
       rows.push({label: tr('Open picks in'), value: open === 'nuvio' ? 'Nuvio' : tr('Streaming apps'),
         step: function (d) { cycle('openPicks', ['apps', 'nuvio'], open, d); }});
     }
-    rows.push({label: tr('Live TV button'), value: boxLabel(),
-      step: function (d) { cycle('boxInput', ['live', 'hdmi1', 'hdmi2', 'hdmi3', 'hdmi4'], Prefs.boxInput(), d); renderTop(); }});
-    rows.push({label: tr('Inputs'), value: '›', inputs: true, step: function (d) { if (d >= 0) openInputsEdit(); }});
+    if (inputs.length) {
+      rows.push({label: tr('Live TV button'), value: boxLabel(),
+        step: function (d) { cycle('boxInput', ['live', 'hdmi1', 'hdmi2', 'hdmi3', 'hdmi4'], Prefs.boxInput(), d); renderTop(); }});
+      rows.push({label: tr('Inputs'), value: '›', inputs: true, step: function (d) { if (d >= 0) openInputsEdit(); }});
+    }
     if (TV.canReturnHome) {
       rows.push({label: tr('Home button'), value: Prefs.homeReturns() ? 'Free My TV' : tr('home|TV home screen'),
         step: function () { Prefs.set('homeReturns', !Prefs.homeReturns()); TV.returnHome(Prefs.homeReturns()); }});
@@ -1539,6 +1544,9 @@
     return 0;
   }
 
+  /** The first of the top buttons that can hold the focus: Live TV, or Settings where the TV lists no inputs. */
+  function firstButton() { return inputs.length ? 3 : 5; }
+
   /** The input the first top button opens, picked in Home Settings > Live TV button: Live TV or an HDMI port. */
   function boxTV() {
     var want = Prefs.boxInput();
@@ -1618,7 +1626,7 @@
         else if (dy > 0) { openDrawer(); return; }
         else if (dy < 0) {
           if (cards.length) { st.zone = Z.CARDS; st.card = nearest(cardNodes, centerX(tiles[st.shelf])); }
-          else { st.zone = Z.TOP; st.top = Data.hasKey() ? st.tab : 3; }
+          else { st.zone = Z.TOP; st.top = Data.hasKey() ? st.tab : firstButton(); }
         }
         break;
       case Z.CARDS:
@@ -1628,7 +1636,9 @@
         break;
       case Z.TOP:
         if (dx) {
-          st.top = Math.max(Data.hasKey() ? 0 : 3, Math.min(5, st.top + dx));   // without the picks the tabs can't hold focus
+          var to = st.top + dx;
+          if (to >= 3 && to < firstButton()) to = dx > 0 ? firstButton() : 2;   // past the inputs' buttons where there are none
+          st.top = Math.max(Data.hasKey() ? 0 : firstButton(), Math.min(5, to));   // without the picks the tabs can't hold focus
           if (st.top < 3) selectTab(st.top);   // as on Apple TV: focusing a tab selects it
         } else if (dy > 0) {
           if (cards.length) { st.zone = Z.CARDS; st.card = Math.min(cards.length - 1, st.top < 3 ? 0 : cards.length - 1); }

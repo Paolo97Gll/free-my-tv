@@ -1,0 +1,56 @@
+{
+  "name": "freemytv",
+  "productName": "Free My TV",
+  "version": "1.5.0",
+  "description": "A fast home screen for a Linux PC on the TV, run with a game controller or the TV's remote",
+  "homepage": "https://freemytv.io",
+  "license": "MIT",
+  "author": "Free My TV",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --linux deb AppImage"
+  },
+  "devDependencies": {
+    "electron": "45.3.1",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "io.freemytv.linux",
+    "productName": "Free My TV",
+    "directories": {
+      "output": "../../out/linux-dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "launcher.js",
+      "cec.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../../out/linux",
+        "to": "web"
+      },
+      {
+        "from": "../apps.json",
+        "to": "apps.json"
+      },
+      {
+        "from": "../padkeys.py",
+        "to": "padkeys.py"
+      }
+    ],
+    "linux": {
+      "category": "AudioVideo",
+      "icon": "../../tizen/icon.png",
+      "executableName": "freemytv",
+      "maintainer": "Free My TV"
+    }
+  },
+  "allowScripts": {
+    "electron@45.3.1": true
+  }
+}
