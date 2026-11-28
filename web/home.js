@@ -453,6 +453,8 @@
     focusRows($('citypick'), st.city, st.zone === Z.CITY);
     focusRows($('keypick'), st.key, st.zone === Z.KEY);
     setClass(body, 'drawer-open', st.zone === Z.DRAWER);
+    // The weather sky's depths follow the focus along the shelf, a little (the near ones the most).
+    if (shelf.length > 1) Sky.parallax((rtl ? -1 : 1) * (st.shelf / (shelf.length - 1) * 2 - 1));
     followSoon();
   }
 
@@ -897,6 +899,8 @@
         step: function (d) { cycle('temperature', ['auto', 'C', 'F'], unit, d); renderPanels(); }},
       {label: tr('Theme'), value: theme === 'light' ? tr('Light') : theme === 'dark' ? tr('Dark') : auto,
         step: function (d) { cycle('theme', ['auto', 'light', 'dark'], theme, d); checkNight(); }},
+      {label: tr('Background'), value: Prefs.background() === 'sky' ? tr('Weather sky') : tr('Picks'),
+        step: function (d) { cycle('background', ['sky', 'picks'], Prefs.background(), d); checkNight(); }},
       {label: tr('Clock'), value: clock === '24' ? tr('24 hours') : clock === '12' ? tr('12 hours') : auto,
         step: function (d) {
           cycle('clockFormat', ['auto', '24', '12'], clock, d);
@@ -1738,7 +1742,11 @@
   var lastNight = null;
 
   function checkNight() {
-    var night = Data.isNight(Date.now());
+    var dark = Data.isNight(Date.now()), sky = Prefs.background() === 'sky', code = Data.weather ? Data.weather.code : null;
+    // On the weather sky, rain and storms darken it enough for the night's light text (unless the theme is Light).
+    var night = dark || (sky && Prefs.theme() !== 'light' && Sky.dark(code));
+    setClass(body, 'wsky-on', sky);
+    if (sky) Sky.show(document.querySelector('#sky .wsky'), code, dark); else Sky.hide();
     setClass(body, 'night', night);
     if (night === lastNight) return;
     lastNight = night;

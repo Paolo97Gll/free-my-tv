@@ -73,6 +73,37 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .drawer-open #sky .lift { opacity: 0.32; }
 .night.drawer-open #sky .lift { opacity: 0.42; }
 
+/* The weather sky (sky.js; Home Settings > Background): it takes the place of the picks' photo and its veil. Each
+   scene fades in over the last; what moves in it moves by transform and opacity only. */
+#sky .wsky { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; display: none; }
+.wsky-on #sky .wsky { display: block; }
+.wsky-on #sky #bgA, .wsky-on #sky #bgB { display: none; }
+.wsky-on #sky .veil, .wsky-on.night #sky .veil { background: transparent; }
+.wsky-scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; -webkit-transition: opacity 2s; transition: opacity 2s; }
+.wsky-scene.on { opacity: 1; }
+#sky .wsky canvas, .wsky-scene img { position: absolute; opacity: 1; -webkit-transition: none; transition: none; }
+.wsky-far, .wsky-mid, .wsky-near { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; -webkit-transition: -webkit-transform 1.2s ease-out; transition: transform 1.2s ease-out; }
+.wsky-scene .wsky-cloud, .wsky-scene .wsky-mist { left: 0; top: 0; }
+#sky .wsky .wsky-wash { left: 0; top: 0; }
+.wsky-strike { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.wsky-strike { opacity: 0; }
+.wsky-rain {
+  position: absolute; left: -200px; top: 0; width: 2500px; height: 1080px; overflow: hidden;
+  -webkit-transform: skewX(-9.1deg); transform: skewX(-9.1deg); -webkit-transform-origin: 0 0; transform-origin: 0 0;
+}
+.wsky-sheet { position: absolute; left: 0; top: -540px; width: 2500px; height: 1620px; background-repeat: repeat; background-size: 960px 540px; }
+@-webkit-keyframes wsky-breathe { from { opacity: 0.92; } to { opacity: 1; } }
+@keyframes wsky-breathe { from { opacity: 0.92; } to { opacity: 1; } }
+@-webkit-keyframes wsky-twinkle { from { opacity: 0.25; } to { opacity: 1; } }
+@keyframes wsky-twinkle { from { opacity: 0.25; } to { opacity: 1; } }
+@-webkit-keyframes wsky-mist { from { -webkit-transform: translate3d(-560px, 0, 0); } to { -webkit-transform: translate3d(-120px, 0, 0); } }
+@keyframes wsky-mist { from { transform: translate3d(-560px, 0, 0); } to { transform: translate3d(-120px, 0, 0); } }
+@-webkit-keyframes wsky-fall { from { -webkit-transform: translate3d(0, 0, 0); } to { -webkit-transform: translate3d(0, 540px, 0); } }
+@keyframes wsky-fall { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 540px, 0); } }
+/* A strike: dark, the flash, a flicker, a second flash, dark again (7.5 s; WeatherSky's flash()). */
+@-webkit-keyframes wsky-flash { 0%, 86% { opacity: 0; } 87% { opacity: 1; } 88% { opacity: 0.1; } 89.5% { opacity: 0.7; } 92%, 100% { opacity: 0; } }
+@keyframes wsky-flash { 0%, 86% { opacity: 0; } 87% { opacity: 1; } 88% { opacity: 0.1; } 89.5% { opacity: 0.7; } 92%, 100% { opacity: 0; } }
+
 /* MARK: - Moving parts: the top fades and everything rises when the drawer opens. */
 
 /* Each part is its own stack, so a focused tile (z-index) never shows over the drawer, a sheet or the screensaver. */

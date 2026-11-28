@@ -69,6 +69,8 @@ var Prefs = (function () {
     temperature: function () { return pick('temperature', CONFIG.temperature || 'auto'); },
     theme: function () { return pick('theme', CONFIG.theme || 'auto'); },
     weather: function () { return pick('weather', true); },
+    /** Behind the home screen: 'sky' (a live sky for the weather outside, sky.js) or 'picks' (the focused pick's photo). */
+    background: function () { return pick('background', CONFIG.background === 'picks' ? 'picks' : 'sky') === 'picks' ? 'picks' : 'sky'; },
     /** OK on the screensaver opens the title it shows, in its app; any other key only closes it (off by default). */
     saverWatch: function () { return pick('saverWatch', false) === true; },
     /** What the screensaver shows: 'photos' (the picks' photos, as it always has) or 'clock' (a clock and the weather). */
