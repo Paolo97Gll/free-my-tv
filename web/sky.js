@@ -7,7 +7,7 @@
  *    phase whenever it is up. Low in winter, high in summer; day turns into night continuously.
  *  - The weather covers it: clouds lit by the sky's light, rain and drops running down the glass, lightning, snow on
  *    the peaks and in the air, fog in the valleys.
- *  - The seasons blend through the year: colors, cherry petals, fireflies, falling leaves, frost on the glass.
+ *  - The seasons blend through the year: colors, cherry petals, heat shimmer and fireflies, falling leaves, frost.
  * The layers at three depths shift a little as the focus moves along the shelf.
  *
  * The ridges, the clouds' washes, the drops on the glass and the lightning follow Weatherglass TV's InkSky (Android).
@@ -731,6 +731,32 @@ var Sky = (function () {
   }
 
   /**
+   * Heat shimmer over the far ridges on a hot summer day: thin wavy strips of the horizon's haze, a little lighter
+   * than the air around them, quivering and sliding sideways at a few seconds' pace, as hot air bends the light over
+   * the distant land. Not a real distortion (that needs an animated SVG filter, too heavy for a TV): strips the
+   * compositor moves, each at its own pace.
+   */
+  function shimmer(layer, strength, haze) {
+    var rnd = random(53), light = blend(haze, 0xFFFFFFFF, 0.5);
+    for (var i = 0; i < 4; i++) {
+      // A strip of short, soft, flattened glints of light, scattered along the far crests
+      var h = 24, y = 488 + i * 17 + rnd() * 8, strip = canvas(2400, h, -240, y), sx = strip.ctx;
+      for (var k = 0; k < 70; k++) {
+        var rx = 30 + rnd() * 110, ry = 1.2 + rnd() * 2.2;
+        softOval(sx, rnd() * 2400, h / 2 + (rnd() - 0.5) * 8, rx, ry, 3 + ry, light, (0.18 + rnd() * 0.2) * strength);
+      }
+      layer.appendChild(strip.el);
+      var dx = Math.round(6 + rnd() * 8), period = 1.1 + rnd() * 1.3, o = function (v) { return (v * Math.min(1, strength + 0.2)).toFixed(2); };
+      frames(strip.el, [[0, 'opacity: ' + o(0.3) + '; transform: translate3d(0,0,0) scaleY(1)'],
+        [25, 'opacity: ' + o(0.75) + '; transform: translate3d(' + Math.round(dx * 0.5) + 'px,-1px,0) scaleY(1.7)'],
+        [50, 'opacity: ' + o(0.4) + '; transform: translate3d(' + dx + 'px,1px,0) scaleY(0.7)'],
+        [75, 'opacity: ' + o(0.7) + '; transform: translate3d(' + Math.round(dx * 0.5) + 'px,0,0) scaleY(1.4)'],
+        [100, 'opacity: ' + o(0.3) + '; transform: translate3d(0,0,0) scaleY(1)']], period, rnd());
+      if (still) strip.el.style.opacity = o(0.5);
+    }
+  }
+
+  /**
    * The season's things in front of the sky: petals, fireflies, leaves, frost. `n` 0 day .. 1 night; `calm` false in
    * rain, storms, snow and fog (then only the frost).
    */
@@ -1047,6 +1073,11 @@ var Sky = (function () {
         rx.restore();
       }
       layer.appendChild(rc.el);
+      // A hot summer day: the air quivers over the far ridges (the sun high, the sky clear, 24 °C and up)
+      if (g === 0 && se && (kind === CLEAR || kind === PARTLY)) {
+        var heat = se.w[2] * se.amp * (ctx.temp === null ? 0.4 : clamp((ctx.temp - 24) / 10, 0, 1)) * smooth((ctx.elev - 15) / 20);
+        if (heat > 0.08) shimmer(layer, heat, l.horizon);
+      }
       if (g === 2 && !l.fog && l.mist < 1.2) continue;
       var ma = l.fog ? 0.9 : Math.min(0.9, (night ? 0.3 : 0.45) * l.mist);
       if (!streak) streak = mist(opaque(haze));
