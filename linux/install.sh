@@ -87,7 +87,8 @@ put() {
     if [ -e "$dest" ]; then
       make_state
       mkdir -p "$BACKUP"
-      $as cat "$dest" > "$(backup_of "$dest")"
+      # As it was: its owner, permissions and date (cp -p), so the uninstall puts back the very same file.
+      $as cp -p "$dest" "$(backup_of "$dest")"
       note "backup $dest"
     fi
     note "file $dest"
@@ -96,7 +97,30 @@ put() {
   $as install -m 644 "$src" "$dest"
 }
 
-installed_packages() { dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk '$1 == "ii" {print $2}' | sort; }
+# dpkg's state of a package, in its two letters: "ii" installed; a second letter n (not installed) or c (only its
+# configuration left behind) means it isn't there; any other (U unpacked, F half-configured...) is an install that
+# stopped halfway, whose files are on the disk all the same.
+state() { dpkg-query -W -f='${db:Status-Abbrev}' "$1" 2>/dev/null | cut -c1-2; }
+is_installed() { [ "$(state "$1")" = ii ]; }
+is_present() { case "$(state "$1")" in ?n|?c|'') return 1 ;; *) return 0 ;; esac; }
+installed_packages() { dpkg-query -W -f='${db:Status-Abbrev} ${binary:Package}\n' 2>/dev/null | awk 'substr($1, 2, 1) !~ /[nc]/ {print $2}' | sort; }
+
+# Package names as apt takes them: libc6:amd64 is libc6 on an amd64 PC (dpkg writes the one, apt the other).
+plain() { sed "s/:$(dpkg --print-architecture 2>/dev/null || echo none)\$//"; }
+
+# Packages in the record that aren't on the PC come out of it again: those planned by an install that failed or was
+# stopped, or by one that was killed outright before it could do this itself (the next run does it, at its start).
+PLANNED=""
+forget_missing() {
+  local p rest
+  [ -f "$LOG" ] || return 0
+  for p in "$@"; do
+    is_present "$p" && continue
+    rest="$(mktemp)"
+    grep -vxF -- "package $p" "$LOG" > "$rest" || true
+    mv "$rest" "$LOG"
+  done
+}
 
 # MARK: - Install
 
@@ -109,14 +133,28 @@ do_install() {
 
   echo "== Packages"
   local need="" p
-  for p in $PACKAGES; do dpkg -s "$p" >/dev/null 2>&1 || need="$need $p"; done
+  forget_missing $(entries package)
+  for p in $PACKAGES; do is_installed "$p" || need="$need $p"; done
   if [ -n "$need" ]; then
     installed_packages > "$tmp/before"
-    # Without what they only recommend: Debian's npm recommends a compiler, git and eslint (hundreds of packages).
-    sudo apt-get install -y --no-install-recommends $need
+    # What apt is about to add (their dependencies too), written down before it starts: an install that fails or is
+    # stopped halfway still leaves a record of what went in. Only new packages ("Inst x (...)"), not the upgrades of
+    # ones already there ("Inst x [old] (...)"). Without what they only recommend: Debian's npm recommends a compiler,
+    # git and eslint (hundreds of packages).
+    PLANNED=""
+    for p in $(LC_ALL=C apt-get -s install --no-install-recommends $need | awk '$1 == "Inst" && $3 !~ /^\[/ {print $2}' | plain); do
+      logged "package $p" || { note "package $p"; PLANNED="$PLANNED $p"; }
+    done
+    trap 'forget_missing $PLANNED; exit 130' INT TERM
+    if ! sudo apt-get install -y --no-install-recommends $need; then
+      forget_missing $PLANNED
+      echo "apt couldn't install$need: nothing else was changed, and what it did install is in $LOG." >&2
+      exit 1
+    fi
+    trap - INT TERM
+    # And whatever apt added beyond its plan (a trigger, a package another one asked for at the last moment).
     installed_packages > "$tmp/after"
-    # Every package that came with them (their dependencies too): the uninstall takes those away, and only those.
-    for p in $(comm -13 "$tmp/before" "$tmp/after"); do note "package $p"; done
+    for p in $(comm -13 "$tmp/before" "$tmp/after" | plain); do note "package $p"; done
   else
     echo "Already there."
   fi
@@ -167,6 +205,7 @@ LEGACY_FILES="/etc/udev/rules.d/70-freemytv.rules /etc/modules-load.d/freemytv.c
 
 do_uninstall() {
   local files packages=() keep=() p f
+  forget_missing $(entries package)
   if [ -f "$LOG" ]; then
     files="$(entries file)"
   else
@@ -174,7 +213,7 @@ do_uninstall() {
     echo "Its files go; the packages stay, since there's no telling which ones it added."
     files="$(printf '%s\n' $LEGACY_FILES "$AUTOSTART" "$APPS_DIR/freemytv.desktop")"
   fi
-  for p in $(entries package); do dpkg -s "$p" >/dev/null 2>&1 && packages+=("$p"); done
+  for p in $(entries package); do is_present "$p" && packages+=("$p"); done
 
   # The packages: only when removing them takes nothing else away (nothing installed since depends on them).
   if [ ${#packages[@]} -gt 0 ]; then
@@ -203,7 +242,7 @@ do_uninstall() {
     as="$(as_for "$f")"
     case "$f" in /etc/udev/*) etc_udev=true ;; /etc/modprobe.d/*|/etc/modules-load.d/*) initramfs=true ;; esac
     if logged "backup $f" && [ -f "$(backup_of "$f")" ]; then
-      $as install -m 644 "$(backup_of "$f")" "$f"
+      $as cp -p "$(backup_of "$f")" "$f"
       echo "Put back: $f"
     elif [ -e "$f" ]; then
       $as rm -f "$f"
@@ -223,6 +262,8 @@ do_uninstall() {
   if $etc_udev && command -v udevadm >/dev/null; then sudo udevadm control --reload-rules; sudo udevadm trigger; fi
 
   if [ ${#packages[@]} -gt 0 ]; then
+    # An install stopped halfway leaves dpkg unfinished, and apt then refuses to do anything: dpkg finishes it first.
+    [ -z "$(dpkg --audit 2>/dev/null)" ] || sudo dpkg --configure -a
     sudo apt-get purge -y "${packages[@]}"
   fi
 
