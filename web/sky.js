@@ -724,6 +724,9 @@ var Sky = (function () {
   function buildWeather(s, kind, n, ctx) {
     var day = 1 - n, top = [], i;
     for (i = 0; i < 3; i++) top.push(blend(DAY[kind][i], NIGHT[kind][i], n));
+    // The season's light: cool and clear in winter, fresh in spring, warm and hazy in summer, golden in autumn
+    top[1] = seasonTint(top[1], SEASON_HORIZON, ctx.season, 0.22 * (1 - n));
+    top[2] = seasonTint(top[2], SEASON_HORIZON, ctx.season, 0.42 * (1 - n));
     var base = canvas(16, H, 0, 0);
     base.el.style.width = W + 'px';
     base.ctx.fillStyle = linear(base.ctx, 0, H, [[0, css(top[0])], [0.4 + 0.1 * n, css(top[1])], [1, css(top[2])]]);
@@ -784,7 +787,7 @@ var Sky = (function () {
       dx.fillStyle = css(blend(0xB3FFFAF0, 0x59D8E0EE, n));
       dx.fill();
       far.appendChild(disc.el);
-      var haze = blend(0xFFECEEF0, 0xFF2C3442, n), hill = blend(0xFF7E8C9A, 0xFF0B1018, n);
+      var haze = blend(0xFFECEEF0, 0xFF2C3442, n), hill = seasonTint(blend(0xFF7E8C9A, 0xFF0B1018, n), SEASON_NEAR, ctx.season, 0.3 * (1 - n));
       var streak = mist(blend(0xFFFFFFFF, 0xFF5A6578, n)), depths = [far, mid, depthLayer(s, NEAR)];
       for (i = 0; i < 3; i++) {
         var r = HILLS[i], h = canvas(2440, H, -260, 0), hx = h.ctx;
@@ -827,6 +830,7 @@ var Sky = (function () {
     var near = depthLayer(s, NEAR);
     if (kind === STORM) lightning(s, near, mid);
     if (ctx.snow) snow(near, n);
+    seasonThings(s, near, ctx, n, !ctx.snow && kind !== RAIN && kind !== STORM && kind !== FOG);
     if (kind === RAIN || kind === STORM) {
       var heavy = kind === STORM;
       rain(near, heavy, [css(blend(0x73EBF2FF, 0x4DCDDCFA, n)), css(blend(0xB3EBF2FF, 0x8CCDDCFA, n))], [2, 3], 9.1,
@@ -853,6 +857,175 @@ var Sky = (function () {
     // The glass (shelf, drawer) takes the sky behind it, near the bottom of the screen
     return {light: n >= 0.5 || kind === RAIN || kind === STORM,
       glass: blend(blend(DAY[kind][1], DAY[kind][2], 0.7), blend(NIGHT[kind][1], NIGHT[kind][2], 0.7), n)};
+  }
+
+  // MARK: - The seasons
+
+  /*
+   * The year as four weights (winter, spring, summer, autumn) that add up to one: each season is whole at its middle
+   * (astronomically: about 4 February, 5 May, 7 August and 7 November in the north; six months on in the south), and
+   * between two middles one hands over to the next on a smooth curve, so late May is half spring, half summer. Near the
+   * equator the seasons barely show, so `amp` takes them down there. Colors are tinted by the weights, and each season
+   * brings its own things: cherry petals in spring, fireflies at dusk in summer, falling leaves in autumn, frost on the
+   * glass and a dusting of white on the peaks in winter (more on a day that is really cold).
+   */
+  var PEAKS = [35, 125.5, 219, 311];   // day of the year of each season's middle: winter, spring, summer, autumn
+  // Tints for each season (winter, spring, summer, autumn): the mountains' sky, far ridges, near ridges; the weather
+  // sky's horizon.
+  var SEASON_SKY = [0xFFDCE6F0, 0xFFF3F2E2, 0xFFFBE7C6, 0xFFF4D9A8];
+  var SEASON_FAR = [0xFFB8C6D4, 0xFFB9CDB4, 0xFFA9C2B0, 0xFFD2B79A];
+  var SEASON_NEAR = [0xFF34465E, 0xFF3E5E45, 0xFF1F4A3E, 0xFF6A3E26];
+  var SEASON_HORIZON = [0xFFD8E4F2, 0xFFE6F2E0, 0xFFF6E8CF, 0xFFF0DAB2];
+
+  function seasons(ms, lat) {
+    var start = Date.UTC(new Date(ms).getUTCFullYear(), 0, 1), day = (ms - start) / 86400000;
+    if (lat < 0) day = (day + 182.6) % 365.25;
+    if (day < PEAKS[0]) day += 365.25;   // early January: still on the way from last autumn's middle to winter's
+    var peaks = PEAKS.concat([PEAKS[0] + 365.25]), w = [0, 0, 0, 0];
+    for (var i = 0; i < 4; i++) {
+      if (day < peaks[i] || day >= peaks[i + 1]) continue;
+      var t = smooth((day - peaks[i]) / (peaks[i + 1] - peaks[i]));
+      w[i] = 1 - t;
+      w[(i + 1) % 4] = t;
+    }
+    return {w: w, amp: clamp((Math.abs(lat) - 8) / 22, 0, 1)};
+  }
+
+  /** A color for the season: the four tints mixed by the weights. */
+  function seasonColor(tints, season) {
+    var acc = [0, 0, 0, 0];
+    for (var i = 0; i < 4; i++) {
+      var c = argb(tints[i]);
+      for (var j = 0; j < 4; j++) acc[j] += c[j] * season.w[i];
+    }
+    return ((Math.round(acc[0]) * 256 + Math.round(acc[1])) * 256 + Math.round(acc[2])) * 256 + Math.round(acc[3]);
+  }
+
+  function seasonTint(color, tints, season, strength) {
+    return season ? blend(color, seasonColor(tints, season), strength * season.amp) : color;
+  }
+
+  /** A falling thing (a petal, a leaf): from above the screen to below it, drifting with the wind and turning. */
+  function falling(layer, art, w, h, x0, seconds, phase, drift, spin) {
+    var img = image(art, 'wsky-cloud', layer), steps = [], n = 8;
+    img.style.width = w + 'px';
+    img.style.height = h + 'px';
+    for (var i = 0; i <= n; i++) {
+      var f = i / n, x = Math.round(x0 + drift * f + Math.sin(f * Math.PI * 4 + phase * 6) * 70), y = Math.round(-60 + f * 1200);
+      steps.push([Math.round(f * 1000) / 10, 'transform: translate3d(' + x + 'px,' + y + 'px,0) rotate(' + Math.round(spin * f + Math.sin(f * 9 + phase * 4) * 40) + 'deg)']);
+    }
+    var at = phase;
+    transform(img, 'translate3d(' + Math.round(x0 + drift * at) + 'px,' + Math.round(-60 + at * 1200) + 'px,0) rotate(' + Math.round(spin * at) + 'deg)');
+    frames(img, steps, seconds, phase);
+    return img;
+  }
+
+  function petalArt(rnd) {
+    var c = canvas(20, 14), x = c.ctx, tone = blend(0xFFF8D3DC, 0xFFFBE6EA, rnd());
+    x.save();
+    x.translate(10, 7);
+    x.scale(9, 6);
+    x.fillStyle = radial(x, -0.2, -0.2, 1.2, [[0, css(0xFFFFF4F6)], [0.6, css(tone)], [1, css(blend(tone, 0xFFE89AAE, 0.5))]]);
+    x.beginPath();
+    circle(x, 0, 0, 1);
+    x.fill();
+    x.restore();
+    return c.el.toDataURL();
+  }
+
+  function leafArt(rnd) {
+    var colors = [0xFFC0602A, 0xFFD89A3A, 0xFF9C3A22, 0xFFB57B32, 0xFFCF7A2E], tone = colors[Math.floor(rnd() * colors.length)];
+    var c = canvas(36, 22), x = c.ctx;
+    x.beginPath();
+    x.moveTo(2, 11);
+    x.quadraticCurveTo(14, -2, 34, 11);
+    x.quadraticCurveTo(14, 24, 2, 11);
+    x.closePath();
+    x.fillStyle = linear(x, 0, 22, [[0, css(blend(tone, 0xFFFFE2A8, 0.25))], [1, css(blend(tone, 0xFF4A1C0C, 0.3))]]);
+    x.fill();
+    x.strokeStyle = css(blend(tone, 0xFF3A1606, 0.5), 0.7);
+    x.lineWidth = 1;
+    x.beginPath();
+    x.moveTo(3, 11);
+    x.lineTo(33, 11);
+    x.stroke();
+    return c.el.toDataURL();
+  }
+
+  /** Frost growing in from the glass's corners: a white haze and fine crystals, stronger on a day that is below zero. */
+  function frost(layer, strength, night) {
+    var c = canvas(W, H), x = c.ctx, rnd = random(31), color = night ? 0xFFC8D4E6 : 0xFFFFFFFF;
+    var corners = [[0, 0], [W, 0], [0, H], [W, H]];
+    for (var i = 0; i < 4; i++) {
+      var cx = corners[i][0], cy = corners[i][1];
+      x.fillStyle = radial(x, cx, cy, 420, [[0, css(color, 0.45 * strength)], [0.5, css(color, 0.14 * strength)], [1, css(color, 0)]]);
+      x.fillRect(cx - 420, cy - 420, 840, 840);
+      x.strokeStyle = css(color, 0.5 * strength);
+      x.lineWidth = 0.8;
+      for (var j = 0; j < 26; j++) {   // crystals: a few short branching strokes from near the corner
+        var a = (cx ? Math.PI : 0) + (cy ? -1 : 1) * (cx ? -1 : 1) * rnd() * Math.PI / 2, len = 40 + rnd() * 170;
+        var px = cx + Math.cos(a) * rnd() * 90, py = cy + Math.sin(a) * rnd() * 90;
+        x.beginPath();
+        x.moveTo(px, py);
+        var ex = px + Math.cos(a) * len, ey = py + Math.sin(a) * len;
+        x.lineTo(ex, ey);
+        for (var k = 1; k <= 3; k++) {
+          var bx = px + Math.cos(a) * len * k / 4, by = py + Math.sin(a) * len * k / 4, bl = len * (0.35 - k * 0.07);
+          x.moveTo(bx, by);
+          x.lineTo(bx + Math.cos(a + 0.7) * bl, by + Math.sin(a + 0.7) * bl);
+          x.moveTo(bx, by);
+          x.lineTo(bx + Math.cos(a - 0.7) * bl, by + Math.sin(a - 0.7) * bl);
+        }
+        x.stroke();
+      }
+    }
+    layer.appendChild(c.el);
+  }
+
+  /**
+   * The season's things in front of the sky: petals, fireflies, leaves, frost. `n` 0 day .. 1 night; `calm` false in
+   * rain, storms, snow and fog (then only the frost).
+   */
+  function seasonThings(scene, near, ctx, n, calm) {
+    var se = ctx.season;
+    if (!se || se.amp <= 0) return;
+    var w = se.w, amp = se.amp, rnd = random(41), i;
+    if (calm) {
+      var petals = Math.round(24 * w[1] * amp * (1 - 0.5 * n));
+      if (petals > 0) {
+        var pl = depthLayer(scene, NEAR * 0.5), pa = [petalArt(rnd), petalArt(rnd), petalArt(rnd)];
+        for (i = 0; i < petals; i++) {
+          var size = 0.8 + rnd() * 0.7;
+          falling(pl, pa[i % 3], 20 * size, 14 * size, rnd() * 1700 - 200, 16 + rnd() * 10, rnd(), 260 + rnd() * 200, 300 + rnd() * 300);
+        }
+      }
+      var leaves = Math.round(14 * w[3] * amp);
+      if (leaves > 0) {
+        var ll = depthLayer(scene, NEAR * 0.6);
+        for (i = 0; i < leaves; i++) {
+          var ls = 0.7 + rnd() * 0.6;
+          falling(ll, leafArt(rnd), 36 * ls, 22 * ls, rnd() * 1700 - 200, 12 + rnd() * 9, rnd(), 180 + rnd() * 260, 500 + rnd() * 500);
+        }
+      }
+      // Fireflies: summer, once the dusk has come, low over the ground, drifting and blinking each at its own pace
+      var flies = Math.round(22 * w[2] * amp * smooth((n - 0.25) / 0.35));
+      for (i = 0; i < flies; i++) {
+        var fly = div('wsky-star', near), fx = 80 + rnd() * 1760, fy = 560 + rnd() * 380, dx = 30 + rnd() * 50, dy = 15 + rnd() * 30;
+        fly.style.left = fx + 'px';
+        fly.style.top = fy + 'px';
+        fly.style.width = fly.style.height = '22px';
+        fly.style.background = '-webkit-radial-gradient(' + css(0xFFFAFFD0) + ' 10%, ' + css(0xFFE0F58A, 0.7) + ' 22%, ' + css(0xFFD8F07A, 0.18) + ' 45%, ' + css(0xFFD8F07A, 0) + ' 70%)';
+        fly.style.background = 'radial-gradient(' + css(0xFFFAFFD0) + ' 10%, ' + css(0xFFE0F58A, 0.7) + ' 22%, ' + css(0xFFD8F07A, 0.18) + ' 45%, ' + css(0xFFD8F07A, 0) + ' 70%)';
+        frames(fly, [[0, 'opacity: 0; transform: translate3d(0,0,0)'], [12, 'opacity: 1'], [30, 'opacity: 0.15'],
+          [45, 'opacity: 0.9; transform: translate3d(' + dx + 'px,' + -dy + 'px,0)'], [60, 'opacity: 0'],
+          [100, 'opacity: 0; transform: translate3d(' + Math.round(dx * 0.4) + 'px,' + dy + 'px,0)']], 4 + rnd() * 5, rnd());
+        if (still) fly.style.opacity = 0.7;
+      }
+    }
+    // Frost on the glass: winter, stronger when it's really freezing (up to 3 °C it still forms at night)
+    var cold = ctx.temp === null ? 0.6 : clamp((4 - ctx.temp) / 6, 0, 1);
+    var rime = w[0] * amp * cold;
+    if (rime > 0.12) frost(depthLayer(scene, 0), rime, n > 0.5);
   }
 
   // MARK: - Mountains (InkSky)
@@ -1000,7 +1173,16 @@ var Sky = (function () {
   }
 
   function buildInk(s, kind, drizzle, hour, ctx) {
-    var l = inkLook(kind, hour), night = l.night >= 0.5, i;
+    var l = inkLook(kind, hour), night = l.night >= 0.5, i, se = ctx.season;
+    if (se) {   // the season's colors over the day's and the weather's
+      var dayLight = 1 - 0.6 * l.night;
+      l.sky0 = seasonTint(l.sky0, SEASON_SKY, se, 0.25 * dayLight);
+      l.sky1 = seasonTint(l.sky1, SEASON_SKY, se, 0.3 * dayLight);
+      l.far = seasonTint(l.far, SEASON_FAR, se, 0.4 * dayLight);
+      l.near = seasonTint(l.near, SEASON_NEAR, se, 0.62 * dayLight);
+      // Misty mornings in autumn and winter, clear summer days
+      l.mist *= 1 + se.amp * (0.6 * (se.w[3] + se.w[0]) - 0.4 * se.w[2]);
+    }
     if (kind === CLOUDY && !drizzle && !ctx.snow && l.night > 0.6) l.stars = (l.night - 0.6) / 0.4 * 0.35;   // between the clouds
     if (ctx.elev !== null && !l.moon && l.sun0 !== 0) l.sy = sunY(ctx.elev, l.sy);   // the sun as high as it really is
 
@@ -1113,9 +1295,12 @@ var Sky = (function () {
         rx.fill();
         rx.save();
         rx.clip();
-        if (ctx.snow) {   // snow on the peaks: the higher a crest climbs, the whiter it is
+        // Snow on the peaks (and in winter a dusting of it): the higher a crest climbs, the whiter it is
+        var dust = ctx.snow ? 1 : se ? se.w[0] * se.amp * 0.85 * (ctx.temp === null ? 1 : clamp((10 - ctx.temp) / 8, 0, 1)) : 0;
+        if (dust > 0.05) {
           var cap = blend(0xFFFFFFFF, 0xFFC8D2E0, l.night);
-          rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.25, rr[0] - rr[1] * 0.35, [[0, css(cap, 0.92)], [0.6, css(cap, 0.55)], [1, css(cap, 0)]]);
+          rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.25, rr[0] - rr[1] * (ctx.snow ? 0.35 : 0.55),
+              [[0, css(cap, 0.92 * dust)], [0.6, css(cap, 0.55 * dust)], [1, css(cap, 0)]]);
           rx.fillRect(-MARGIN, rr[0] - rr[1] * 1.6, W + 2 * MARGIN, rr[1] * 1.3);
         }
         // contour lines flowing down from the crest
@@ -1150,6 +1335,7 @@ var Sky = (function () {
           [kind === STORM ? 28 : 18, kind === STORM ? 12 : 8]);
     }
     if (ctx.snow) snow(near, l.night);
+    seasonThings(s, near, ctx, l.night, !ctx.snow && !drizzle && kind !== RAIN && kind !== STORM && kind !== FOG);
     if (drizzle || kind === RAIN || kind === STORM) glassLayer(depthLayer(s, NEAR * 0.15), drizzle ? 0 : kind === STORM ? 2 : 1, night);
     // The glass (shelf, drawer) takes the misty mountains behind it
     return {light: night || kind === STORM, glass: blend(blend(l.far, l.near, 0.45), l.sky1, 0.35)};
@@ -1200,8 +1386,11 @@ var Sky = (function () {
     var ctx = {elev: o.theme === 'auto' ? s.elev : null, moon: phase, south: lat < 0, now: now, lat: la, lon: lo,
       // How much a bright moon that's up washes the faint stars out
       moonWash: phase.lit * clamp(Math.sin(moonAltitude(now, la, lo) * RAD) * 2.5, 0, 1),
-      snow: o.code >= 71 && o.code <= 77 || o.code === 85 || o.code === 86};
-    var tag = (ctx.snow ? 's' : '') + (o.motion === false ? 'still' : '');
+      snow: o.code >= 71 && o.code <= 77 || o.code === 85 || o.code === 86,
+      season: o.seasons === false ? null : seasons(now, la), temp: typeof o.temp === 'number' ? o.temp : null};
+    // The season, in steps of about a week (so a scene changes for it every few days, too slowly to see)
+    var sk = ctx.season ? ctx.season.w.map(function (x) { return Math.round(x * ctx.season.amp * 12); }).join('') : 'x';
+    var tag = (ctx.snow ? 's' : '') + (o.motion === false ? 'still' : '') + sk + (ctx.temp === null ? '' : ctx.temp < 0 ? 'f' : ctx.temp < 4 ? 'c' : '');
     if (o.style === 'ink') {
       var hour = o.theme === 'light' ? 12 : o.theme === 'dark' ? 0 : ok && s.polar !== 'none' ? fixedHour(now, s) : new Date(now).getHours() + new Date(now).getMinutes() / 60;
       var step = Math.round(hour * 20) / 20;
@@ -1268,7 +1457,8 @@ var Sky = (function () {
   return {
     /**
      * Shows a background in `into`: {style: 'ink' (mountains) or 'sky', code: the weather (Open-Meteo, or null), lat,
-     * lon: the city, theme: 'auto', 'light' (always day) or 'dark' (always night), motion: false to keep it still}. The same again changes nothing;
+     * lon: the city, theme: 'auto', 'light' (always day) or 'dark' (always night), motion: false to keep it still,
+     * seasons: false to leave the seasons out, temp: the temperature outside (°C) or null}. The same again changes nothing;
      * time going by is followed from here (every 20 s).
      */
     show: function (into, options) {

@@ -903,6 +903,8 @@
         step: function (d) { cycle('background', ['ink', 'sky', 'picks'], Prefs.background(), d); checkNight(); }},
       {label: tr('Motion'), toggle: Prefs.skyMotion(), dim: Prefs.background() === 'picks',
         step: function () { Prefs.set('skyMotion', !Prefs.skyMotion()); checkNight(); }},
+      {label: tr('Seasons'), toggle: Prefs.skySeasons(), dim: Prefs.background() === 'picks',
+        step: function () { Prefs.set('skySeasons', !Prefs.skySeasons()); checkNight(); }},
       {label: tr('Clock'), value: clock === '24' ? tr('24 hours') : clock === '12' ? tr('12 hours') : auto,
         step: function (d) {
           cycle('clockFormat', ['auto', '24', '12'], clock, d);
@@ -1754,7 +1756,7 @@
     if (live) {
       Sky.show(document.querySelector(skySaver ? '#ambient .wsky' : '#sky .wsky'), {style: bg === 'sky' ? 'sky' : 'ink',
         code: Data.weather ? Data.weather.code : null, lat: Prefs.latitude(), lon: Prefs.longitude(), theme: theme,
-        motion: Prefs.skyMotion()});
+        motion: Prefs.skyMotion(), seasons: Prefs.skySeasons(), temp: Data.weather ? Data.weather.temp : null});
     } else {
       Sky.hide();
     }

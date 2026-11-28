@@ -76,6 +76,8 @@ var Prefs = (function () {
     },
     /** The live backgrounds move (clouds, rain, snow, stars); false keeps them still (Home Settings > Motion). */
     skyMotion: function () { return pick('skyMotion', CONFIG.skyMotion !== false) !== false; },
+    /** The live backgrounds follow the seasons (colors, petals, fireflies, leaves, frost); false leaves them out. */
+    skySeasons: function () { return pick('skySeasons', CONFIG.skySeasons !== false) !== false; },
     /** OK on the screensaver opens the title it shows, in its app; any other key only closes it (off by default). */
     saverWatch: function () { return pick('saverWatch', false) === true; },
     /**
