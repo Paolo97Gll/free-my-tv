@@ -899,8 +899,8 @@
         step: function (d) { cycle('temperature', ['auto', 'C', 'F'], unit, d); renderPanels(); }},
       {label: tr('Theme'), value: theme === 'light' ? tr('Light') : theme === 'dark' ? tr('Dark') : auto,
         step: function (d) { cycle('theme', ['auto', 'light', 'dark'], theme, d); checkNight(); }},
-      {label: tr('Background'), value: Prefs.background() === 'sky' ? tr('Weather sky') : tr('Picks'),
-        step: function (d) { cycle('background', ['sky', 'picks'], Prefs.background(), d); checkNight(); }},
+      {label: tr('Background'), value: {ink: tr('Mountains'), sky: tr('Weather sky')}[Prefs.background()] || tr('Picks'),
+        step: function (d) { cycle('background', ['ink', 'sky', 'picks'], Prefs.background(), d); checkNight(); }},
       {label: tr('Clock'), value: clock === '24' ? tr('24 hours') : clock === '12' ? tr('12 hours') : auto,
         step: function (d) {
           cycle('clockFormat', ['auto', '24', '12'], clock, d);
@@ -1742,11 +1742,17 @@
   var lastNight = null;
 
   function checkNight() {
-    var dark = Data.isNight(Date.now()), sky = Prefs.background() === 'sky', code = Data.weather ? Data.weather.code : null;
-    // On the weather sky, rain and storms darken it enough for the night's light text (unless the theme is Light).
-    var night = dark || (sky && Prefs.theme() !== 'light' && Sky.dark(code));
-    setClass(body, 'wsky-on', sky);
-    if (sky) Sky.show(document.querySelector('#sky .wsky'), code, dark); else Sky.hide();
+    // The mountains and the weather sky (sky.js) follow the sun over the city and the weather; their own light says
+    // when the text turns light (dusk, night, rain, storms). The Light and Dark themes hold them at day or at night.
+    var bg = Prefs.background(), live = bg !== 'picks', theme = Prefs.theme();
+    setClass(body, 'wsky-on', live);
+    if (live) {
+      Sky.show(document.querySelector('#sky .wsky'), {style: bg, code: Data.weather ? Data.weather.code : null,
+        lat: Prefs.latitude(), lon: Prefs.longitude(), theme: theme});
+    } else {
+      Sky.hide();
+    }
+    var night = live ? theme === 'dark' || (theme !== 'light' && Sky.lightText()) : Data.isNight(Date.now());
     setClass(body, 'night', night);
     if (night === lastNight) return;
     lastNight = night;

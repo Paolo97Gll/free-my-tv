@@ -1,17 +1,28 @@
 /*
- * A live sky for the weather outside, behind the home screen (Home Settings > Background > Weather sky): clear, partly
- * cloudy, cloudy, rain, thunderstorm or fog, by day or by night, with drifting clouds, falling rain, lightning,
- * twinkling stars and mist moving between hills. Three depths shift a little as the focus moves along the shelf.
+ * The live backgrounds behind the home screen (Home Settings > Background), drawn from the weather outside and the sky
+ * over the city:
+ *  - Mountains ("ink"): a cream sky over layered ridges of mountains with fine contour lines, fading into mist, whose
+ *    colors follow the day (dawn, sunrise, a misty morning, noon, golden hour, the sun setting behind the peaks, dusk,
+ *    the moon) and are tinted by the weather: soft cloud washes, raindrops on the glass, lightning, haze.
+ *  - Weather sky ("sky"): clear, partly cloudy, cloudy, rain, thunderstorm or fog, with drifting clouds, falling rain,
+ *    lightning, twinkling stars and mist moving between hills.
+ * Both follow the real sky: the sun's height for the city's latitude and the date (low in winter, high in summer), the
+ * day's real sunrise and sunset, a twilight as long as it is there, and the moon in its phase. Day turns into night
+ * continuously. The layers at three depths shift a little as the focus moves along the shelf.
  *
- * The look follows Weatherglass TV's WeatherSky (Android): its sky colors, cloud shapes, hills and timings.
- * Copyright (c) 2026 Faizal Djulianto (Weatherglass TV modifications), MIT; drawn again here for the web.
+ * Their look follows Weatherglass TV's InkSky and WeatherSky (Android): colors, cloud and ridge shapes, the day's
+ * keyframes and the timings. Copyright (c) 2026 Faizal Djulianto (Weatherglass TV modifications), MIT; drawn again
+ * here for the web.
  *
- * Drawn once per kind of sky and time of day into canvases (the gradient, the sun or the moon, the stars, the clouds,
- * a tile of rain, the hills), then moved only by CSS animations of transform and opacity, which the TV's compositor
- * runs without the page drawing a frame. A new weather or the dusk builds the next scene and fades it in over the last.
- * TVs that need it lighter (`lite` and `flat` in tv.js) get the same scene standing still, drawn at half size.
- * The weather code is Open-Meteo's (WMO), from the forecast data.js already fetches: no other request.
- * Plain ES5, as the rest of web/.
+ * How: a scene is drawn once into canvases (the gradient, the sun or the moon, the stars, clouds, ridges, a tile of
+ * rain, the drops on the glass), then moved only by CSS animations of transform and opacity, which the TV's compositor
+ * runs without the page drawing a frame. Every animation is set from the wall clock, so two scenes built minutes apart
+ * have their clouds in the same place. As time goes by, the next scene (every few minutes of sky) fades in over the
+ * last for as long as the step lasts, so the sky is always on its way to the next one: the change never shows as a
+ * step. A new weather fades in over a few seconds. TVs that need it lighter (`lite` and `flat` in tv.js) get the same
+ * scenes standing still, at half size.
+ * The weather code is Open-Meteo's (WMO), from the forecast data.js already fetches; the sun and the moon are worked
+ * out here: no other request. Plain ES5, as the rest of web/.
  */
 var Sky = (function () {
   'use strict';
@@ -19,41 +30,12 @@ var Sky = (function () {
   var CLEAR = 0, PARTLY = 1, CLOUDY = 2, RAIN = 3, STORM = 4, FOG = 5;
   var W = 1920, H = 1080;
   var FAR = 28, MID = 80, NEAR = 140;   // how far (px) each depth moves between the first and the last app of the shelf
-
-  // Top, middle and bottom of the sky for each kind, by day and by night (ARGB).
-  var DAY = [
-    [0xFF2F7FD4, 0xFF6AAEE8, 0xFFE6F0FA], [0xFF4F91D2, 0xFF7FB2E4, 0xFFE4EDF7], [0xFF7D8A9A, 0xFFA3AEBB, 0xFFE4E7EB],
-    [0xFF46546A, 0xFF5F6E84, 0xFFAAB4C1], [0xFF161C27, 0xFF232B39, 0xFF444D5D], [0xFFB8C0C9, 0xFFCDD3D9, 0xFFECEEF0]];
-  var NIGHT = [
-    [0xFF040A18, 0xFF0B1730, 0xFF16274A], [0xFF060D1D, 0xFF0E1A33, 0xFF18284A], [0xFF0F1622, 0xFF18212F, 0xFF232D3D],
-    [0xFF0A1222, 0xFF111C31, 0xFF0A0F1B], [0xFF06090F, 0xFF0D121B, 0xFF141A25], [0xFF161D29, 0xFF222A37, 0xFF2C3442]];
-  var CLOUD_DAY = [0xF2FFFFFF, 0xF2FFFFFF, 0xEBECF0F5, 0xEBAAB4C2, 0xF2404858, 0xCCF0F2F5];
-  var CLOUD_NIGHT = [0x80506080, 0x9E546484, 0xD93A4458, 0xD9343E52, 0xEB1E2430, 0x99465060];
-
-  // One cloud: height, size, seconds to cross the screen, where it starts (0..1).
-  var SOME = [[50, 1.0, 140, 0.00], [260, 0.7, 200, 0.30], [430, 0.85, 170, 0.62], [620, 0.6, 230, 0.85]];
-  var MANY = [[-40, 1.5, 120, 0.00], [120, 1.25, 160, 0.22], [300, 1.4, 140, 0.48], [470, 1.1, 190, 0.70],
-    [620, 1.3, 170, 0.36], [760, 1.2, 210, 0.88]];
-
-  // Cloud shapes in a 640 x 240 box: the back and front rows of puffs [x, y, r], then the flat base [y, left, right].
-  var BACK = [
-    [[250, 120, 78], [370, 100, 92], [470, 135, 62]],
-    [[210, 125, 66], [320, 95, 88], [430, 118, 72]],
-    [[300, 110, 74], [410, 125, 60]]];
-  var FRONT = [
-    [[150, 160, 52], [245, 135, 70], [350, 128, 80], [455, 155, 58], [530, 172, 36]],
-    [[130, 168, 42], [215, 145, 62], [310, 130, 74], [410, 150, 62], [500, 170, 40]],
-    [[190, 160, 50], [280, 140, 64], [380, 150, 58], [460, 172, 38]]];
-  var BASE = [[205, 110, 560], [205, 95, 535], [205, 150, 495]];
-  // Fog: three ridges of hills, far to near: base line, height, wave, phase, how much they stand out of the haze.
-  var RIDGES = [[600, 70, 0.0030, 1.3, 0.34], [690, 58, 0.0046, 4.1, 0.56], [790, 46, 0.0062, 2.2, 0.8]];
+  var RAD = Math.PI / 180;
 
   var still = /\b(lite|flat)\b/.test(document.documentElement.className);
   var K = still ? 0.5 : 1;   // canvas pixels per stage pixel
 
-  var holder = null, scene = null, sceneKey = '', parallax = 0, made = 0;
-
-  // MARK: - Colors
+  // MARK: - Colors and small helpers
 
   function argb(c) { return [(c >>> 24) & 255, (c >> 16) & 255, (c >> 8) & 255, c & 255]; }
 
@@ -71,9 +53,11 @@ var Sky = (function () {
   }
 
   function opaque(c) { return (c & 0xFFFFFF) + 0xFF000000; }
-  function withAlpha(c, alpha) { return (c & 0xFFFFFF) + Math.round(alpha * 255) * 0x1000000; }
+  function withAlpha(c, alpha) { return (c & 0xFFFFFF) + Math.round(Math.max(0, Math.min(1, alpha)) * 255) * 0x1000000; }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function smooth(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 
-  /** The same pseudo-random numbers every time (a plain LCG, exact in doubles): the stars stay where they were. */
+  /** The same pseudo-random numbers every time (a plain LCG, exact in doubles): stars and drops stay where they were. */
   function random(seed) {
     var x = seed;
     return function () {
@@ -82,19 +66,17 @@ var Sky = (function () {
     };
   }
 
-  // MARK: - Pieces
-
-  /** A canvas of w x h stage pixels (drawn at K), placed at x, y. */
-  function canvas(w, h, x, y) {
-    var c = document.createElement('canvas');
-    c.width = Math.max(1, Math.round(w * K));
-    c.height = Math.max(1, Math.round(h * K));
+  /** A canvas of w x h stage pixels (drawn at `res` x K), placed at x, y. */
+  function canvas(w, h, x, y, res) {
+    var r = K * (res || 1), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * r));
+    c.height = Math.max(1, Math.round(h * r));
     c.style.width = w + 'px';
     c.style.height = h + 'px';
     c.style.left = (x || 0) + 'px';
     c.style.top = (y || 0) + 'px';
     var ctx = c.getContext('2d');
-    ctx.scale(K, K);
+    ctx.scale(r, r);
     return {el: c, ctx: ctx};
   }
 
@@ -103,6 +85,21 @@ var Sky = (function () {
     d.className = className;
     if (parent) parent.appendChild(d);
     return d;
+  }
+
+  /** A layer that moves by `depth` px between the two ends of the shelf. */
+  function depthLayer(parent, depth) {
+    var d = div('wsky-depth', parent);
+    d.setAttribute('data-depth', depth);
+    return d;
+  }
+
+  function image(src, className, parent) {
+    var img = document.createElement('img');
+    img.src = src;
+    img.className = className;
+    parent.appendChild(img);
+    return img;
   }
 
   function circle(ctx, x, y, r) {
@@ -122,13 +119,6 @@ var Sky = (function () {
     ctx.arc(l + rad, t + rad, rad, Math.PI, Math.PI * 1.5, false);
   }
 
-  /** A row of puffs on a rounded flat base, as one path. */
-  function puffs(ctx, list, base, left, right, dy) {
-    ctx.beginPath();
-    for (var i = 0; i < list.length; i++) circle(ctx, list[i][0], list[i][1] + dy, list[i][2]);
-    roundRect(ctx, left, base - 46 + dy, right, base + dy, 23);
-  }
-
   function linear(ctx, y0, y1, stops) {
     var g = ctx.createLinearGradient(0, y0, 0, y1);
     for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
@@ -141,10 +131,212 @@ var Sky = (function () {
     return g;
   }
 
+  /** A soft ellipse (a blurred oval, as a radial gradient stretched): `soft` px of edge past its rim. */
+  function softOval(ctx, cx, cy, rx, ry, soft, color, alpha) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(rx + soft, ry + soft);
+    var inner = Math.max(0.05, 1 - 2 * soft / (Math.min(rx, ry) + soft));
+    ctx.fillStyle = radial(ctx, 0, 0, 1, [[0, css(color, alpha)], [inner * 0.6, css(color, alpha)], [1, css(color, 0)]]);
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+
+  // MARK: - Animations, from the wall clock
+
+  var rules = [], uid = 0;
+
+  function decl(text) {   // transform needs its -webkit- twin on older Chromiums
+    return /^transform:/.test(text) ? '-webkit-' + text + '; ' + text : text;
+  }
+
   /**
-   * One illustrated cloud, opaque: a back row of puffs in the shade, then the front row lit from the top (a highlight
-   * on each puff, shading toward its flat bottom), with a soft shadow between the two rows.
+   * Moves an element between two states, `seconds` each way (`alternate`: there and back, eased; else round and round,
+   * linear), at the point of its cycle the wall clock says plus `phase` (0..1). A still TV keeps it at `rest`.
    */
+  function move(el, from, to, seconds, phase, alternate, rest) {
+    var name = 'wsky' + (++uid);
+    rules.push('@-webkit-keyframes ' + name + ' { from { ' + decl(from) + ' } to { ' + decl(to) + ' } }');
+    rules.push('@keyframes ' + name + ' { from { ' + decl(from) + ' } to { ' + decl(to) + ' } }');
+    var still0 = rest === undefined ? from : rest;
+    if (/^transform:/.test(still0)) transform(el, still0.slice(10)); else el.style.opacity = still0.replace(/^opacity:\s*/, '');
+    if (still) return;
+    clocked(el, name, seconds, phase, alternate);
+  }
+
+  function clocked(el, name, seconds, phase, alternate) {
+    var cycle = alternate ? seconds * 2 : seconds, at = Date.now() / 1000 / cycle + (phase || 0);
+    var v = name + ' ' + seconds + 's ' + (alternate ? 'ease-in-out infinite alternate' : 'linear infinite') + ' '
+        + (-(at - Math.floor(at)) * cycle).toFixed(3) + 's';
+    el.style.webkitAnimation = v;
+    el.style.animation = v;
+  }
+
+  function transform(el, value) {
+    el.style.webkitTransform = value;
+    el.style.transform = value;
+  }
+
+  // MARK: - The sun and the moon over the city
+
+  /**
+   * The sun for a moment and a place: its height above the horizon (degrees) and today's sunrise and sunset (ms), from
+   * the usual low-precision solar formulas (about a minute off): no time zone involved, only the city's coordinates.
+   */
+  function sun(ms, lat, lon) {
+    var d = ms / 86400000 + 2440587.5 - 2451545.0;
+    var g = (357.529 + 0.98560028 * d) * RAD, q = 280.459 + 0.98564736 * d;
+    var L = (q + 1.915 * Math.sin(g) + 0.020 * Math.sin(2 * g)) * RAD, e = (23.439 - 0.00000036 * d) * RAD;
+    var ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)) / RAD, dec = Math.asin(Math.sin(e) * Math.sin(L));
+    var lst = (280.46061837 + 360.98564736629 * d + lon) % 360;
+    var ha = ((lst - ra) % 360 + 540) % 360 - 180;   // the hour angle, -180..180 (0 at the day's noon)
+    var la = lat * RAD;
+    var elev = Math.asin(Math.sin(la) * Math.sin(dec) + Math.cos(la) * Math.cos(dec) * Math.cos(ha * RAD)) / RAD;
+    var noon = ms - ha / 15.041 * 3600000;
+    var cosH = (Math.sin(-0.833 * RAD) - Math.sin(la) * Math.sin(dec)) / (Math.cos(la) * Math.cos(dec));
+    var half = cosH <= -1 ? 13 : cosH >= 1 ? -1 : Math.acos(cosH) / RAD / 15.041;   // hours from noon to sunset
+    return {elev: elev, rise: half > 0 && half < 12 ? noon - half * 3600000 : 0, set: half > 0 && half < 12 ? noon + half * 3600000 : 0,
+      polar: half >= 12 ? 'day' : half <= 0 ? 'night' : ''};
+  }
+
+  /** The moon's phase now: k from 1 (new) through 0 (a quarter) to -1 (full), and whether it's growing. */
+  function moonPhase(ms) {
+    var month = 29.530588853, age = ((ms - 947182440000) / 86400000 % month + month) % month;
+    return {k: Math.cos(age / month * Math.PI * 2), waxing: age < month / 2, lit: (1 - Math.cos(age / month * Math.PI * 2)) / 2};
+  }
+
+  /**
+   * The lit part of the moon as a path: a half disc on the lit side and the terminator back across. The lit side is
+   * the right one while it grows, seen from the northern hemisphere (mirrored in the southern one).
+   */
+  function moonPath(ctx, x, y, r, phase, south) {
+    var side = (phase.waxing ? 1 : -1) * (south ? -1 : 1);
+    ctx.beginPath();
+    ctx.moveTo(x, y - r);
+    for (var a = -90; a <= 90; a += 6) ctx.lineTo(x + side * r * Math.cos(a * RAD), y + r * Math.sin(a * RAD));
+    for (var yy = r; yy >= -r; yy -= r / 15) ctx.lineTo(x + side * phase.k * Math.sqrt(Math.max(0, r * r - yy * yy)), y + yy);
+    ctx.closePath();
+  }
+
+  // MARK: - The day, as the mountains see it (InkSky's fixed day: sunrise 5:45, sunset 17:42)
+
+  var SUNRISE = 5.75, SUNSET = 17.7;
+  var HOURS = [0, 4.2, 5.1, 5.75, 7.5, 12, 15.3, 16.9, 17.7, 18.4, 19.3, 24];
+  // Sky top, sky bottom, far ridges, near ridges, sun top, sun bottom (0: no sun or moon).
+  var COLORS = [
+    [0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14, 0xFFF6ECD4, 0xFFC8BB9B],
+    [0xFF111B2F, 0xFF29324E, 0xFF39455E, 0xFF09101A, 0xFFF6ECD4, 0xFFC8BB9B],
+    [0xFF2C3557, 0xFF8A7389, 0xFF55566E, 0xFF141826, 0, 0],
+    [0xFFE5B6A3, 0xFFF6DBBF, 0xFFA9AEBF, 0xFF2B3447, 0xFFF4683E, 0xFFF8C9A0],
+    [0xFFC9DCE6, 0xFFF1EEE4, 0xFFB3C8D6, 0xFF264059, 0xFFF57048, 0xFFFBD9B4],
+    [0xFFFCF4D9, 0xFFFAF1DC, 0xFFC3D2D6, 0xFF17293A, 0xFFE5303C, 0xFFF08A6E],
+    [0xFFF7EFDC, 0xFFF1E5CB, 0xFFC9D5D9, 0xFF1E3443, 0xFFF0444A, 0xFFF6CDB8],
+    [0xFFF2D6A4, 0xFFF8E5BE, 0xFFCDB89F, 0xFF3A3038, 0xFFF2803A, 0xFFF9D49A],
+    [0xFFDC8A6E, 0xFFF5BE8B, 0xFFB38B87, 0xFF2B2033, 0xFFE2412E, 0xFFF29A6A],
+    [0xFF29314F, 0xFF86697A, 0xFF4C4C66, 0xFF111522, 0, 0],
+    [0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14, 0xFFF6ECD4, 0xFFC8BB9B],
+    [0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14, 0xFFF6ECD4, 0xFFC8BB9B]];
+  // Moon (1) or sun (0), its strength, x, y, radius, night (0..1), morning mist (1 = usual).
+  var VALUES = [
+    [1, 1.0, 1250, 210, 80, 1, 1], [1, 0.7, 1300, 300, 80, 1, 1], [0, 0, 1480, 600, 110, 0.8, 1],
+    [0, 1, 1480, 560, 112, 0.15, 1], [0, 1, 1420, 390, 100, 0, 1.5], [0, 1, 1200, 130, 72, 0, 0.35],
+    [0, 1, 1260, 270, 94, 0, 1], [0, 1, 1380, 440, 104, 0, 1], [0, 1, 1460, 585, 114, 0.25, 1],
+    [0, 0, 1460, 640, 114, 0.8, 1], [1, 1, 1250, 230, 80, 1, 1], [1, 1, 1250, 210, 80, 1, 1]];
+  // Each weather by day and by night: sky top, sky bottom, far ridges, near ridges; how much it overrides the hour.
+  var INK_DAY = [[0xFFF7EFDC, 0xFFF1E5CB, 0xFFC9D5D9, 0xFF1E3443], [0xFFF4ECDC, 0xFFEFE5D0, 0xFFC6D2D7, 0xFF22384A],
+    [0xFFE4E2DC, 0xFFDAD8D1, 0xFFBCC6CA, 0xFF2A3A46], [0xFFC9CFD2, 0xFFDADDDC, 0xFFB0BBC1, 0xFF22323E],
+    [0xFF46515C, 0xFF6A747B, 0xFF5C6973, 0xFF0F1922], [0xFFEFECE5, 0xFFF3F1EB, 0xFFDDE2E4, 0xFF62717C]];
+  var INK_NIGHT = [[0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14], [0xFF0F192A, 0xFF22314A, 0xFF33455B, 0xFF070D16],
+    [0xFF1A2230, 0xFF283141, 0xFF354153, 0xFF0A1018], [0xFF151D29, 0xFF232C3A, 0xFF2F3B4B, 0xFF070C12],
+    [0xFF0B1018, 0xFF171E29, 0xFF242E3B, 0xFF04070B], [0xFF262E3B, 0xFF343D4B, 0xFF404B5C, 0xFF151C26]];
+  var DAY_SUN = [1, 0.95, 0.3, 0, 0, 0.45], NIGHT_SUN = [1, 0.9, 0.25, 0, 0, 0.35];
+  var INK_CLOUDS = [0, 4, 7, 6, 7, 0], TINT = [0, 0.15, 0.6, 0.75, 0.85, 0.7];
+
+  /** The clear sky at an hour of the fixed day, eased between its keyframes. */
+  function hourLook(hour) {
+    hour = (hour % 24 + 24) % 24;
+    var i = 0;
+    while (HOURS[i + 1] <= hour) i++;
+    var t = (hour - HOURS[i]) / (HOURS[i + 1] - HOURS[i]), e = t * t * (3 - 2 * t);
+    var a = COLORS[i], b = COLORS[i + 1], va = VALUES[i], vb = VALUES[i + 1], l = {};
+    l.sky0 = blend(a[0], b[0], e);
+    l.sky1 = blend(a[1], b[1], e);
+    l.far = blend(a[2], b[2], e);
+    l.near = blend(a[3], b[3], e);
+    var sunA = a[4] !== 0, sunB = b[4] !== 0, same = va[0] === vb[0], useA = sunA && sunB ? e < 0.5 : sunA;
+    l.sun0 = sunA && sunB && same ? blend(a[4], b[4], e) : useA ? a[4] : b[4];
+    l.sun1 = sunA && sunB && same ? blend(a[5], b[5], e) : useA ? a[5] : b[5];
+    l.moon = (useA ? va[0] : vb[0]) > 0.5;
+    l.sunA = sunA && sunB && !same ? Math.abs(1 - 2 * e) * (e < 0.5 ? va[1] : vb[1]) : va[1] + (vb[1] - va[1]) * e;
+    l.sx = va[2] + (vb[2] - va[2]) * e;
+    l.sy = va[3] + (vb[3] - va[3]) * e;
+    l.sr = va[4] + (vb[4] - va[4]) * e;
+    l.night = va[5] + (vb[5] - va[5]) * e;
+    l.mist = va[6] + (vb[6] - va[6]) * e;
+    return l;
+  }
+
+  /** The look for a weather at an hour: the hour's sky, tinted toward that weather. */
+  function inkLook(kind, hour) {
+    var l = hourLook(hour), n = l.night, s = TINT[kind], d = INK_DAY[kind], q = INK_NIGHT[kind];
+    l.sky0 = blend(l.sky0, blend(d[0], q[0], n), s);
+    l.sky1 = blend(l.sky1, blend(d[1], q[1], n), s);
+    l.far = blend(l.far, blend(d[2], q[2], n), s);
+    l.near = blend(l.near, blend(d[3], q[3], n), s);
+    if (l.sun0 !== 0 && !l.moon && (kind === CLOUDY || kind === FOG)) {
+      l.sun0 = blend(l.sun0, 0xFFF3E8D0, 0.75);
+      l.sun1 = blend(l.sun1, 0xFFEDE4D2, 0.6);
+    }
+    l.sunA *= n >= 0.5 ? NIGHT_SUN[kind] : DAY_SUN[kind];
+    l.stars = n > 0.6 && kind <= PARTLY ? (n - 0.6) / 0.4 : 0;
+    l.clouds = INK_CLOUDS[kind];
+    l.fog = kind === FOG;
+    if (kind > PARTLY) l.mist = 1;
+    return l;
+  }
+
+  /** The hour on the fixed day for now: today's real sunrise and sunset land on 5:45 and 17:42. */
+  function fixedHour(now, s) {
+    if (s.polar === 'day') return 12;
+    if (s.polar === 'night') return 0;
+    var c;
+    if (now >= s.rise && now <= s.set) c = SUNRISE + (now - s.rise) / (s.set - s.rise) * (SUNSET - SUNRISE);
+    else if (now > s.set) c = SUNSET + (now - s.set) / 3600000;
+    else c = SUNRISE - (s.rise - now) / 3600000;
+    return (c % 24 + 24) % 24;
+  }
+
+  // MARK: - Weather sky (WeatherSky)
+
+  var DAY = [
+    [0xFF2F7FD4, 0xFF6AAEE8, 0xFFE6F0FA], [0xFF4F91D2, 0xFF7FB2E4, 0xFFE4EDF7], [0xFF7D8A9A, 0xFFA3AEBB, 0xFFE4E7EB],
+    [0xFF46546A, 0xFF5F6E84, 0xFFAAB4C1], [0xFF161C27, 0xFF232B39, 0xFF444D5D], [0xFFB8C0C9, 0xFFCDD3D9, 0xFFECEEF0]];
+  var NIGHT = [
+    [0xFF040A18, 0xFF0B1730, 0xFF16274A], [0xFF060D1D, 0xFF0E1A33, 0xFF18284A], [0xFF0F1622, 0xFF18212F, 0xFF232D3D],
+    [0xFF0A1222, 0xFF111C31, 0xFF0A0F1B], [0xFF06090F, 0xFF0D121B, 0xFF141A25], [0xFF161D29, 0xFF222A37, 0xFF2C3442]];
+  var CLOUD_DAY = [0xF2FFFFFF, 0xF2FFFFFF, 0xEBECF0F5, 0xEBAAB4C2, 0xF2404858, 0xCCF0F2F5];
+  var CLOUD_NIGHT = [0x80506080, 0x9E546484, 0xD93A4458, 0xD9343E52, 0xEB1E2430, 0x99465060];
+  // One cloud: height, size, seconds to cross the screen, where it starts (0..1).
+  var SOME = [[50, 1.0, 140, 0.00], [260, 0.7, 200, 0.30], [430, 0.85, 170, 0.62], [620, 0.6, 230, 0.85]];
+  var MANY = [[-40, 1.5, 120, 0.00], [120, 1.25, 160, 0.22], [300, 1.4, 140, 0.48], [470, 1.1, 190, 0.70],
+    [620, 1.3, 170, 0.36], [760, 1.2, 210, 0.88]];
+  // Cloud shapes in a 640 x 240 box: the back and front rows of puffs [x, y, r], then the flat base [y, left, right].
+  var BACK = [[[250, 120, 78], [370, 100, 92], [470, 135, 62]], [[210, 125, 66], [320, 95, 88], [430, 118, 72]],
+    [[300, 110, 74], [410, 125, 60]]];
+  var FRONT = [[[150, 160, 52], [245, 135, 70], [350, 128, 80], [455, 155, 58], [530, 172, 36]],
+    [[130, 168, 42], [215, 145, 62], [310, 130, 74], [410, 150, 62], [500, 170, 40]],
+    [[190, 160, 50], [280, 140, 64], [380, 150, 58], [460, 172, 38]]];
+  var BASE = [[205, 110, 560], [205, 95, 535], [205, 150, 495]];
+  // Fog: three ridges of hills, far to near: base line, height, wave, phase, how much they stand out of the haze.
+  var HILLS = [[600, 70, 0.0030, 1.3, 0.34], [690, 58, 0.0046, 4.1, 0.56], [790, 46, 0.0062, 2.2, 0.8]];
+
+  function puffs(ctx, list, base, left, right, dy) {
+    ctx.beginPath();
+    for (var i = 0; i < list.length; i++) circle(ctx, list[i][0], list[i][1] + dy, list[i][2]);
+    roundRect(ctx, left, base - 46 + dy, right, base + dy, 23);
+  }
+
+  /** One illustrated cloud, opaque: a shaded back row of puffs, a front row lit from the top, a soft shadow between. */
   function cloudArt(shape, color, skyTop) {
     var c = canvas(640, 240), ctx = c.ctx;
     var base = BASE[shape][0], left = BASE[shape][1], right = BASE[shape][2];
@@ -156,8 +348,7 @@ var Sky = (function () {
     puffs(ctx, BACK[shape], base - 8, left + 40, right - 40, 0);
     ctx.fillStyle = linear(ctx, 30, base, [[0, css(blend(light, shade, 0.3))], [1, css(shade)]]);
     ctx.fill();
-    // The shadow the front row casts on the back one: the shape drawn far away, only its blurred shadow lands here.
-    ctx.save();
+    ctx.save();   // the front row's shadow on the back one: the shape drawn far away, only its blurred shadow lands here
     ctx.translate(-4000, 0);
     ctx.shadowColor = css(shade, 0.6);
     ctx.shadowBlur = 14 * K;
@@ -166,17 +357,15 @@ var Sky = (function () {
     ctx.fillStyle = '#000';
     ctx.fill();
     ctx.restore();
-    // The front row on a canvas of its own, so the light and the shade land only on it.
-    var f = canvas(640, 240), fx = f.ctx;
+    var f = canvas(640, 240), fx = f.ctx;   // the front row on its own, so the light and the shade land only on it
     puffs(fx, FRONT[shape], base, left, right, 0);
     fx.fillStyle = linear(fx, 70, base, [[0, css(light)], [0.5, css(light)], [1, css(blend(light, shade, 0.55))]]);
     fx.fill();
     fx.globalCompositeOperation = 'source-atop';
-    var hi = blend(light, 0xFFFFFFFF, 0.75), rgb = argb(light);
-    var hiA = 0.2 + 0.4 * (rgb[1] + rgb[2] + rgb[3]) / 765;
+    var hi = blend(light, 0xFFFFFFFF, 0.75), rgb = argb(light), hiA = 0.2 + 0.4 * (rgb[1] + rgb[2] + rgb[3]) / 765;
     for (var i = 0; i < FRONT[shape].length; i++) {
-      var p = FRONT[shape][i], x = p[0] - p[2] * 0.25, y = p[1] - p[2] * 0.4;
-      fx.fillStyle = radial(fx, x, y, p[2] * 0.9, [[0, css(hi, hiA)], [1, css(hi, 0)]]);
+      var p = FRONT[shape][i];
+      fx.fillStyle = radial(fx, p[0] - p[2] * 0.25, p[1] - p[2] * 0.4, p[2] * 0.9, [[0, css(hi, hiA)], [1, css(hi, 0)]]);
       fx.fillRect(0, 0, 640, 240);
     }
     fx.fillStyle = linear(fx, base - 60, base, [[0, css(shade, 0)], [1, css(shade, 0.5)]]);
@@ -184,43 +373,36 @@ var Sky = (function () {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(f.el, 0, 0);
     ctx.restore();
-    return c.el;
+    return c.el.toDataURL();
   }
 
-  /** The crescent moon at (1150, 150). */
-  function moon(ctx, alpha) {
-    var r = 64, m = canvas(160, 160), mx = m.ctx;
-    mx.beginPath();
-    circle(mx, 80, 80, r);
-    mx.fillStyle = css(0xFFE8EEFB, alpha);
-    mx.fill();
-    mx.globalCompositeOperation = 'destination-out';
-    mx.beginPath();
-    circle(mx, 80 + r * 0.45, 80 - r * 0.25, r * 0.9);
-    mx.fillStyle = '#000';
-    mx.fill();
-    ctx.drawImage(m.el, 1150 - 80, 150 - 80, 160, 160);
-  }
-
-  /** The stars: dots of 2.5 px, n of them in the top 60% of the sky. */
-  function stars(ctx, rnd, n, color) {
+  function stars(ctx, rnd, n, color, top) {
     ctx.fillStyle = color;
     ctx.beginPath();
-    for (var i = 0; i < n; i++) circle(ctx, rnd() * W, rnd() * H * 0.6, 1.25);
+    for (var i = 0; i < n; i++) circle(ctx, rnd() * W, rnd() * H * top, 1.25);
     ctx.fill();
   }
 
-  /** A tile of rain streaks, seamless top to bottom: near ones longer and brighter. */
-  function rainTile(near, heavy, night) {
+  /** The mist: long soft streaks of one color. */
+  function mist(color) {
+    var m = canvas(2600, 260), rnd = random(7);
+    for (var i = 0; i < 18; i++) {
+      var a = 0.45 + rnd() * 0.4, cx = rnd() * 2600, cy = 110 + rnd() * 50, rx = 180 + rnd() * 260, ry = 34 + rnd() * 36;
+      softOval(m.ctx, cx, cy, rx, ry, 40, color, a);
+    }
+    return m.el.toDataURL();
+  }
+
+  /** A tile of rain streaks, seamless top to bottom. */
+  function rainTile(near, count, color, width) {
     var tw = 960, th = 540, t = canvas(tw, th), ctx = t.ctx, rnd = random(near ? 29 : 31);
-    var count = Math.round((near ? 12 : 28) * (heavy ? 1 : 0.65));
-    ctx.strokeStyle = css(near ? blend(0xB3EBF2FF, 0x8CCDDCFA, night) : blend(0x73EBF2FF, 0x4DCDDCFA, night));
-    ctx.lineWidth = near ? 3 : 2;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
     ctx.lineCap = 'round';
     ctx.beginPath();
     for (var i = 0; i < count; i++) {
-      var x = rnd() * tw, y = rnd() * th, len = (near ? 90 + rnd() * 60 : 50 + rnd() * 40);
-      for (var dy = -th; dy <= 0; dy += th) {   // and once more a tile up, for the streaks that cross its bottom edge
+      var x = rnd() * tw, y = rnd() * th, len = near ? 90 + rnd() * 60 : 50 + rnd() * 40;
+      for (var dy = -th; dy <= 0; dy += th) {   // and a tile up, for the streaks that cross its bottom edge
         ctx.moveTo(x, y + dy);
         ctx.lineTo(x, y + dy + len);
       }
@@ -229,69 +411,70 @@ var Sky = (function () {
     return t.el.toDataURL();
   }
 
-  /** The mist: long soft streaks, in one color. */
-  function mist(color) {
-    var m = canvas(2600, 260), ctx = m.ctx, rnd = random(7);
-    for (var i = 0; i < 18; i++) {
-      var a = 0.45 + rnd() * 0.4, cx = rnd() * 2600, cy = 110 + rnd() * 50, rx = 180 + rnd() * 260, ry = 34 + rnd() * 36;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(rx + 40, ry + 40);   // the soft edge reaches past the oval, as a 40 px blur does
-      ctx.fillStyle = radial(ctx, 0, 0, 1, [[0, css(color, a)], [0.55, css(color, a * 0.8)], [1, css(color, 0)]]);
-      ctx.fillRect(-1, -1, 2, 2);
-      ctx.restore();
+  /** Rain falling on the slant: a tile scrolled down inside a skewed layer, near and far. */
+  function rain(layer, heavy, colors, widths, slantDeg, counts) {
+    for (var k = 0; k < 2; k++) {
+      var slant = div('wsky-rain', layer), sheet = div('wsky-sheet', slant), near = k === 1;
+      transform(slant, 'skewX(' + -slantDeg + 'deg)');
+      sheet.style.backgroundImage = 'url(' + rainTile(near, counts[k], colors[k], widths[k]) + ')';
+      var speed = (near ? 2600 : 1600) * (heavy ? 1.25 : 1);
+      move(sheet, 'transform: translate3d(0,0,0)', 'transform: translate3d(0,540px,0)', Math.round(540 / speed * 1000) / 1000, k * 0.37);
     }
-    return m.el;
   }
 
-  function ridge(r) {
-    var p = canvas(2440, H, -260, 0), ctx = p.ctx;
-    ctx.translate(260, 0);
-    ctx.beginPath();
-    ctx.moveTo(-260, H);
-    for (var x = -260; x <= 2180; x += 16) {
-      ctx.lineTo(x, r[0] + r[1] * (0.55 * Math.sin(x * r[2] + r[3]) + 0.3 * Math.sin(x * r[2] * 2.3 + r[3] * 1.7)
-          + 0.15 * Math.sin(x * r[2] * 5.1 + r[3] * 0.6)));
+  /** Lightning: two strikes in turn, each lighting the whole sky (that stays put) with its bolt in the middle depth. */
+  function lightning(scene, before, mid) {
+    var bolts = [[1180, -20, [150, 0, 118, 150, 162, 160, 96, 330, 140, 338, 60, 560], [118, 150, 70, 230]],
+      [330, -10, [110, 0, 84, 120, 122, 128, 70, 270, 104, 276, 40, 440], null]];
+    for (var b = 0; b < 2; b++) {
+      var flash = div('wsky-strike', null), strike = div('wsky-strike', mid), bolt = canvas(W, H), bx = bolt.ctx;
+      flash.style.background = css(0xFFE8EEFF, 0.5);
+      scene.insertBefore(flash, before);
+      var at = bolts[b], pts = at[2];
+      bx.translate(at[0], at[1]);
+      bx.beginPath();
+      bx.moveTo(pts[0], pts[1]);
+      for (var q = 2; q < pts.length; q += 2) bx.lineTo(pts[q], pts[q + 1]);
+      if (at[3]) { bx.moveTo(at[3][0], at[3][1]); bx.lineTo(at[3][2], at[3][3]); }
+      bx.lineJoin = 'round';
+      bx.lineCap = 'round';
+      bx.shadowColor = css(0xFFA0B9FF);
+      bx.shadowBlur = 16 * K;
+      bx.strokeStyle = css(0xFFA0B9FF, 0.6);
+      bx.lineWidth = 18;
+      bx.stroke();
+      bx.shadowBlur = 0;
+      bx.strokeStyle = css(0xFFF4F7FF);
+      bx.lineWidth = 6;
+      bx.stroke();
+      strike.appendChild(bolt.el);
+      if (!still) {   // still, a storm is only dark (.wsky-strike starts hidden)
+        clocked(flash, 'wsky-flash', 7.5, b ? 3.9 / 7.5 : 0, false);
+        clocked(strike, 'wsky-flash', 7.5, b ? 3.9 / 7.5 : 0, false);
+      }
     }
-    ctx.lineTo(2180, H);
-    ctx.closePath();
-    return p;
   }
 
-  /** An element that runs a CSS animation (none on the TVs that keep the sky still). */
-  function animate(el, name, seconds, delay, extra) {
-    if (still) return;
-    var v = name + ' ' + seconds + 's ' + (extra || 'linear infinite') + ' ' + (delay || 0) + 's';
-    el.style.webkitAnimation = v;
-    el.style.animation = v;
-  }
+  /** Where the sun stands: its height in the sky (degrees) as a height on the screen. */
+  function sunY(elev, fallback) { return elev === null ? fallback : clamp(585 - elev * 6.5, 110, 640); }
 
-  function transform(el, value) {
-    el.style.webkitTransform = value;
-    el.style.transform = value;
-  }
-
-  // MARK: - A scene
-
-  /** Everything for one weather at one time of day, in a layer of its own. */
-  function build(kind, night, code) {
-    var s = div('wsky-scene'), rules = [], id = 'wsky' + (++made);
-    var dayTone = !night, cloudy = kind !== CLEAR && kind !== FOG;
-    var top = (night ? NIGHT : DAY)[kind];
-
-    // The sky
-    var base = canvas(W, H);
-    base.ctx.fillStyle = linear(base.ctx, 0, H, [[0, css(top[0])], [night ? 0.5 : 0.4, css(top[1])], [1, css(top[2])]]);
-    base.ctx.fillRect(0, 0, W, H);
+  function buildWeather(s, kind, n, ctx) {
+    var day = 1 - n, top = [], i;
+    for (i = 0; i < 3; i++) top.push(blend(DAY[kind][i], NIGHT[kind][i], n));
+    var base = canvas(16, H, 0, 0);
+    base.el.style.width = W + 'px';
+    base.ctx.fillStyle = linear(base.ctx, 0, H, [[0, css(top[0])], [0.4 + 0.1 * n, css(top[1])], [1, css(top[2])]]);
+    base.ctx.fillRect(0, 0, 16, H);
     s.appendChild(base.el);
+    var far = depthLayer(s, FAR), mid = depthLayer(s, MID);
 
-    var far = div('wsky-far', s), mid = div('wsky-mid', s), near = div('wsky-near', s);
-
-    // Far: sun, moon and stars
+    // Far: the sun by day, the moon and the stars by night (both at dusk)
+    var sx = 1150, sy = sunY(ctx.elev, 150);
     if (kind === CLEAR || kind === PARTLY) {
       var strength = kind === CLEAR ? 1 : 0.85;
-      if (dayTone) {
-        var glow = canvas(1040, 1040, 1150 - 520, 150 - 520);
+      if (day > 0.004) {
+        var holder = div('wsky-part', far), glow = canvas(1040, 1040, sx - 520, sy - 520);
+        holder.style.opacity = day;
         glow.ctx.fillStyle = radial(glow.ctx, 520, 520, 520,
             [[0, css(0xF0FFF4D6, strength)], [0.35, css(0x66FFE4B0, strength)], [1, css(0x00FFE4B0)]]);
         glow.ctx.fillRect(0, 0, 1040, 1040);
@@ -299,156 +482,393 @@ var Sky = (function () {
         circle(glow.ctx, 520, 520, 62);
         glow.ctx.fillStyle = css(0xFFFFF3D6, strength);
         glow.ctx.fill();
-        far.appendChild(glow.el);
-        animate(glow.el, 'wsky-breathe', 4.5, 0, 'ease-in-out infinite alternate');
-      } else {
-        var sky = canvas(W, H * 0.62), rnd = random(11);
-        stars(sky.ctx, rnd, 140, css(0xFFEBF2FF, 0.75));
-        var mg = sky.ctx;
-        mg.fillStyle = radial(mg, 1150, 150, 340, [[0, css(0x55BED2FF)], [1, css(0x00BED2FF)]]);
+        holder.appendChild(glow.el);
+        move(glow.el, 'opacity: 0.92', 'opacity: 1', 4.5, 0, true, 'opacity: 1');
+      }
+      if (n > 0.004) {
+        var night = div('wsky-part', far), sky = canvas(W, H * 0.62), rnd = random(11);
+        night.style.opacity = n;
+        stars(sky.ctx, rnd, 140, css(0xFFEBF2FF, 0.75), 0.6);
+        var mg = sky.ctx, phase = ctx.moon;
+        mg.fillStyle = radial(mg, 1150, 150, 340, [[0, css(0x55BED2FF, 0.3 + 0.7 * phase.lit)], [1, css(0x00BED2FF)]]);
         mg.fillRect(1150 - 340, 0, 680, 490);
-        moon(mg, kind === CLEAR ? 1 : 0.8);
-        far.appendChild(sky.el);
+        mg.fillStyle = css(0xFF1A2438, 0.35);   // the dark side, faintly
+        mg.beginPath();
+        circle(mg, 1150, 150, 64);
+        mg.fill();
+        moonPath(mg, 1150, 150, 64, phase, ctx.south);
+        mg.fillStyle = css(0xFFE8EEFB, kind === CLEAR ? 1 : 0.8);
+        mg.fill();
+        night.appendChild(sky.el);
         var tw = canvas(W, H * 0.62);
-        stars(tw.ctx, rnd, 40, css(0xFFEBF2FF));
-        far.appendChild(tw.el);
-        animate(tw.el, 'wsky-twinkle', 2.25, 0, 'ease-in-out infinite alternate');
+        stars(tw.ctx, rnd, 40, css(0xFFEBF2FF), 0.6);
+        night.appendChild(tw.el);
+        move(tw.el, 'opacity: 0.25', 'opacity: 1', 2.25, 0, true, 'opacity: 0.6');
       }
     }
 
-    // Fog: the sun or the moon as a soft disc behind the haze, then the hills with the mist drifting over them
+    // Fog: a soft disc behind the haze, the hills, the mist drifting over them
     if (kind === FOG) {
-      var disc = canvas(760, 760, 1150 - 380, 210 - 380), dx = disc.ctx;
-      dx.fillStyle = radial(dx, 380, 380, 380, night ? [[0, css(0x40C8D2E6)], [1, css(0x00C8D2E6)]]
-          : [[0, css(0x99FFF6E6)], [1, css(0x00FFF6E6)]]);
+      var disc = canvas(760, 760, sx - 380, sunY(ctx.elev, 210) - 380), dx = disc.ctx;
+      dx.fillStyle = radial(dx, 380, 380, 380, [[0, css(blend(0x99FFF6E6, 0x40C8D2E6, n))], [1, css(0x00FFF6E6)]]);
       dx.fillRect(0, 0, 760, 760);
       dx.beginPath();
       circle(dx, 380, 380, 70);
-      dx.fillStyle = css(night ? 0x59D8E0EE : 0xB3FFFAF0);
+      dx.fillStyle = css(blend(0xB3FFFAF0, 0x59D8E0EE, n));
       dx.fill();
       far.appendChild(disc.el);
-      var haze = night ? 0xFF2C3442 : 0xFFECEEF0, hill = night ? 0xFF0B1018 : 0xFF7E8C9A;
-      var streak = mist(night ? 0xFF5A6578 : 0xFFFFFFFF), depths = [far, mid, near];
-      for (var i = 0; i < 3; i++) {
-        var r = RIDGES[i], h = ridge(r), hx = h.ctx;
+      var haze = blend(0xFFECEEF0, 0xFF2C3442, n), hill = blend(0xFF7E8C9A, 0xFF0B1018, n);
+      var streak = mist(blend(0xFFFFFFFF, 0xFF5A6578, n)), depths = [far, mid, depthLayer(s, NEAR)];
+      for (i = 0; i < 3; i++) {
+        var r = HILLS[i], h = canvas(2440, H, -260, 0), hx = h.ctx;
+        hx.translate(260, 0);
+        hx.beginPath();
+        hx.moveTo(-260, H);
+        for (var x = -260; x <= 2180; x += 16) {
+          hx.lineTo(x, r[0] + r[1] * (0.55 * Math.sin(x * r[2] + r[3]) + 0.3 * Math.sin(x * r[2] * 2.3 + r[3] * 1.7)
+              + 0.15 * Math.sin(x * r[2] * 5.1 + r[3] * 0.6)));
+        }
+        hx.lineTo(2180, H);
+        hx.closePath();
         hx.fillStyle = css(blend(haze, hill, r[4]));
         hx.fill();
         hx.fillStyle = linear(hx, r[0] - r[1], r[0] + 120, [[0, css(withAlpha(haze, 0))], [1, css(withAlpha(haze, 0.4))]]);
         hx.fillRect(-260, r[0] - r[1], 2440, H);
         depths[i].appendChild(h.el);
-        var m = document.createElement('img');
-        m.src = streak.toDataURL();
-        m.className = 'wsky-mist';
+        var m = image(streak, 'wsky-mist', depths[i]);
         m.style.top = (r[0] - 150 + i * 10) + 'px';
         m.style.opacity = 0.55 - i * 0.1;
-        transform(m, 'translate3d(-340px,0,0)');
-        depths[i].appendChild(m);
-        var period = 46 + i * 17;
-        animate(m, 'wsky-mist', period / 2, -period * (i * 2 / (Math.PI * 2)) / 2, 'ease-in-out infinite alternate');
+        move(m, 'transform: translate3d(-560px,0,0)', 'transform: translate3d(-120px,0,0)', (46 + i * 17) / 2, i * 2 / (Math.PI * 2),
+            true, 'transform: translate3d(-340px,0,0)');
       }
     }
 
-    // Middle: the clouds, crossing the screen
-    if (cloudy) {
-      var layout = kind === PARTLY ? SOME : MANY, alpha = argb((night ? CLOUD_NIGHT : CLOUD_DAY)[kind])[0] / 255;
-      var shapes = [];
-      for (var j = 0; j < 3; j++) shapes.push(cloudArt(j, (night ? CLOUD_NIGHT : CLOUD_DAY)[kind], top[0]).toDataURL());
-      for (var n = 0; n < layout.length; n++) {
-        var cl = layout[n], width = 640 * cl[1], travel = W + width, img = document.createElement('img');
-        img.src = shapes[n % 3];
-        img.className = 'wsky-cloud';
+    // Middle: the clouds crossing the screen
+    if (kind !== CLEAR && kind !== FOG) {
+      var layout = kind === PARTLY ? SOME : MANY, color = blend(CLOUD_DAY[kind], CLOUD_NIGHT[kind], n), shapes = [];
+      for (i = 0; i < 3; i++) shapes.push(cloudArt(i, color, top[0]));
+      for (i = 0; i < layout.length; i++) {
+        var cl = layout[i], width = 640 * cl[1], img = image(shapes[i % 3], 'wsky-cloud', mid);
         img.style.width = width + 'px';
         img.style.height = 240 * cl[1] + 'px';
-        img.style.opacity = alpha;
-        var name = id + 'c' + n;
-        rules.push('@-webkit-keyframes ' + name + ' { from { -webkit-transform: translate3d(' + -width + 'px,' + cl[0] +
-            'px,0); } to { -webkit-transform: translate3d(' + W + 'px,' + cl[0] + 'px,0); } }');
-        rules.push('@keyframes ' + name + ' { from { transform: translate3d(' + -width + 'px,' + cl[0] +
-            'px,0); } to { transform: translate3d(' + W + 'px,' + cl[0] + 'px,0); } }');
-        transform(img, 'translate3d(' + (cl[3] * travel - width) + 'px,' + cl[0] + 'px,0)');   // where it stands still
-        animate(img, name, cl[2], -cl[3] * cl[2]);
-        mid.appendChild(img);
+        img.style.opacity = argb(color)[0] / 255;
+        move(img, 'transform: translate3d(' + -width + 'px,' + cl[0] + 'px,0)', 'transform: translate3d(' + W + 'px,' + cl[0] + 'px,0)',
+            cl[2], cl[3], false, 'transform: translate3d(' + (cl[3] * (W + width) - width) + 'px,' + cl[0] + 'px,0)');
       }
     }
 
-    // Lightning: two strikes in turn, each lighting the sky up from where it lands
-    if (kind === STORM) {
-      var bolts = [[1180, -20, [150, 0, 118, 150, 162, 160, 96, 330, 140, 338, 60, 560], [118, 150, 70, 230]],
-        [330, -10, [110, 0, 84, 120, 122, 128, 70, 270, 104, 276, 40, 440], null]];
-      for (var b = 0; b < 2; b++) {
-        // The flash lights the whole sky and stays put; the bolt is in the middle depth, which shifts with the focus.
-        var flash = div('wsky-strike', s), strike = div('wsky-strike', mid), bolt = canvas(W, H), bx = bolt.ctx;
-        flash.style.background = css(0xFFE8EEFF, 0.5);
-        s.insertBefore(flash, near);
-        var at = bolts[b], pts = at[2];
-        bx.translate(at[0], at[1]);
-        bx.beginPath();
-        bx.moveTo(pts[0], pts[1]);
-        for (var q = 2; q < pts.length; q += 2) bx.lineTo(pts[q], pts[q + 1]);
-        if (at[3]) { bx.moveTo(at[3][0], at[3][1]); bx.lineTo(at[3][2], at[3][3]); }
-        bx.lineJoin = 'round';
-        bx.lineCap = 'round';
-        bx.shadowColor = css(0xFFA0B9FF);
-        bx.shadowBlur = 16 * K;
-        bx.strokeStyle = css(0xFFA0B9FF, 0.6);
-        bx.lineWidth = 18;
-        bx.stroke();
-        bx.shadowBlur = 0;
-        bx.strokeStyle = css(0xFFF4F7FF);
-        bx.lineWidth = 6;
-        bx.stroke();
-        strike.appendChild(bolt.el);
-        animate(flash, 'wsky-flash', 7.5, b ? -3.9 : 0);   // a still storm is only dark (.wsky-strike starts hidden)
-        animate(strike, 'wsky-flash', 7.5, b ? -3.9 : 0);
-      }
-    }
-
-    // Near: the rain, falling on the slant (a tile scrolled down inside a skewed layer)
+    var near = depthLayer(s, NEAR);
+    if (kind === STORM) lightning(s, near, mid);
     if (kind === RAIN || kind === STORM) {
       var heavy = kind === STORM;
-      for (var k = 0; k < 2; k++) {
-        var slant = div('wsky-rain', near), sheet = div('wsky-sheet', slant), nearOne = k === 1;
-        sheet.style.backgroundImage = 'url(' + rainTile(nearOne, heavy, night ? 1 : 0) + ')';
-        var speed = (nearOne ? 2600 : 1600) * (heavy ? 1.25 : 1);
-        animate(sheet, 'wsky-fall', Math.round(540 / speed * 1000) / 1000, 0);
+      rain(near, heavy, [css(blend(0x73EBF2FF, 0x4DCDDCFA, n)), css(blend(0xB3EBF2FF, 0x8CCDDCFA, n))], [2, 3], 9.1,
+          [Math.round(28 * (heavy ? 1 : 0.65)), Math.round(12 * (heavy ? 1 : 0.65))]);
+    }
+
+    // Wash: lighter at the bottom by day, darker at the top and bottom at night and in the rain
+    var wash = canvas(16, H, 0, 0), wx = wash.ctx, dim = kind === STORM || kind === RAIN ? 1 : smooth((n - 0.3) / 0.4);
+    wash.el.style.width = W + 'px';
+    wx.fillStyle = linear(wx, H * 0.55, H, [[0, css(0x00F0F4FA)], [1, css(0x8CF0F4FA, 1 - dim)]]);
+    wx.fillRect(0, 0, 16, H);
+    wx.fillStyle = linear(wx, 0, H, [[0, css(0x40040810, dim)], [0.3, css(0x00040810)], [0.6, css(0x00040810)], [1, css(0x73040810, dim)]]);
+    wx.fillRect(0, 0, 16, H);
+    if (kind === RAIN || kind === STORM) {   // the spray where the rain lands, rising from the bottom
+      var spray = blend(0x26DCE4EE, 0x1E788CAF, n);
+      wx.fillStyle = linear(wx, H * 0.6, H * 0.8, [[0, css(spray, 0)], [1, css(spray)]]);
+      wx.fillRect(0, H * 0.6, 16, H * 0.4);
+    }
+    if (kind === FOG) {   // a veil of haze over everything
+      wx.fillStyle = css(blend(0xFFECEEF0, 0xFF2C3442, n), 0.18 - 0.06 * n);
+      wx.fillRect(0, 0, 16, H);
+    }
+    s.appendChild(wash.el);
+    return n >= 0.5 || kind === RAIN || kind === STORM;
+  }
+
+  // MARK: - Mountains (InkSky)
+
+  // Ridges far to near: base line, height, wave, phase; everything above TOP is sky.
+  var RIDGES = [[600, 95, 0.0024, 0.4], [660, 115, 0.0030, 2.1], [730, 135, 0.0036, 4.0], [810, 150, 0.0042, 1.2],
+    [890, 160, 0.0048, 3.3], [970, 165, 0.0054, 5.1]];
+  var TOP = 400, MARGIN = 160, RES = [0.5, 0.75, 1];   // the far ridges sit in mist: drawn smaller, scaled up
+  // Soft cloud washes: overlapping ellipses [x, y, rx, ry, opacity] in an 1100 x 300 box.
+  var WASHES = [[[560, 150, 420, 70, 0.55], [520, 140, 300, 52, 0.95], [700, 160, 240, 44, 0.85], [330, 168, 200, 34, 0.7]],
+    [[540, 150, 400, 64, 0.55], [460, 150, 280, 48, 0.9], [680, 140, 260, 56, 0.95]],
+    [[560, 155, 440, 72, 0.5], [600, 145, 320, 54, 0.95], [380, 165, 180, 34, 0.75]]];
+  // Partly cloudy keeps one composition (upper left, right of the sun, two faint ones): x, y, size, opacity.
+  var ANCHORS = [[-260, 10, 1.15, 1], [930, 190, 1.25, 1], [1250, -60, 0.8, 0.7], [380, 330, 0.9, 0.55]];
+  var CLOUD_Y = [20, 230, 120, 420, 20, 300, 160, 380];
+
+  var inkClouds = (function () {   // each drifting cloud's height, length, thickness, crossing time and start
+    var r = random(5), out = [];
+    for (var i = 0; i < 8; i++) out.push({y: CLOUD_Y[i] + r() * 30, len: 0.85 + r() * 0.7, th: 0.6 + r() * 0.7, dur: 160 + r() * 120, ph: r()});
+    return out;
+  })();
+
+  var glass = (function () {   // raindrops on the glass: 440 still drops and 9 running ones
+    var g = random(77), drops = [], runners = [];
+    for (var i = 0; i < 440; i++) {
+      var u = g();
+      drops.push({r: u < 0.5 ? 3 + g() * 3.5 : u < 0.88 ? 6.5 + g() * 6 : 12.5 + g() * 10, x: g() * 1920, y: g() * 1080, sq: 0.92 + g() * 0.22});
+    }
+    for (i = 0; i < 9; i++) runners.push({x: 60 + g() * 1800, r: 8 + g() * 6, speed: 35 + g() * 80, ph: g(), wob: g() * 6});
+    return {drops: drops, runners: runners};
+  })();
+
+  function ridgeY(x, r) {
+    var f = r[2], ph = r[3];
+    var v = 0.5 * Math.sin(x * f + ph) + 0.25 * Math.sin(x * f * 2.1 + ph * 1.3) + 0.12 * Math.sin(x * f * 4.3 + ph * 0.7)
+        + 0.06 * Math.sin(x * f * 8.7 + ph * 2.1);
+    v += 0.45 * Math.pow(Math.max(0, Math.sin(x * f * 0.6 + ph * 0.4)), 3);
+    return r[0] - r[1] * v * (0.45 + 0.85 * clamp(x / 1920, 0, 1));   // low on the left (under the clock), tall on the right
+  }
+
+  /** A soft cloud wash: a few overlapping ellipses melted together, like a watercolor (no outline). */
+  function inkCloud(shape, tone, fade) {
+    var c = canvas(1100, 300, 0, 0, 0.5);
+    for (var i = 0; i < WASHES[shape].length; i++) {
+      var e = WASHES[shape][i];
+      softOval(c.ctx, e[0], e[1], e[2], e[3], 60, opaque(tone), e[4] * fade);
+    }
+    return c.el.toDataURL();
+  }
+
+  /** One drop, drawn once: a clear body darker at the top and lighter at the bottom, a shadow edge, a highlight. */
+  function dropSprite(night) {
+    var c = canvas(128, 128), ctx = c.ctx, x = 64, y = 64, r = 128 * 0.42;
+    ctx.beginPath();
+    circle(ctx, x, y, r);
+    ctx.fillStyle = linear(ctx, y - r, y + r, [[0, css(night ? 0x6B040812 : 0x421C2A3A)], [0.55, css(night ? 0x2E3C4B64 : 0x2EB4C8D7)],
+      [1, css(night ? 0x80CDDCF5 : 0x99FFFFFF)]]);
+    ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 128 * 0.045;
+    ctx.strokeStyle = css(night ? 0x73000000 : 0x4714202E);
+    ctx.beginPath();
+    ctx.arc(x, y, r - 2.5, 22 * RAD, 162 * RAD, false);
+    ctx.stroke();
+    ctx.lineWidth = 128 * 0.025;
+    ctx.strokeStyle = css(night ? 0x40DCE6FA : 0x8CFFFFFF);
+    ctx.beginPath();
+    ctx.arc(x, y, r - 2.5, 198 * RAD, 288 * RAD, false);
+    ctx.stroke();
+    ctx.fillStyle = css(night ? 0xE6F4F7FF : 0xF2FFFFFF);
+    ctx.save();
+    ctx.translate(x - r * 0.36, y - r * 0.38);
+    ctx.rotate(-34 * RAD);
+    ctx.scale(r * 0.26, r * 0.16);
+    ctx.beginPath();
+    circle(ctx, 0, 0, 1);
+    ctx.fill();
+    ctx.restore();
+    ctx.beginPath();
+    circle(ctx, x + r * 0.3, y + r * 0.45, r * 0.07);
+    ctx.fill();
+    return c.el;
+  }
+
+  function wobble(y, w) { return Math.sin(y * 0.018 + w) * 5 + Math.sin(y * 0.051 + w * 2) * 2; }
+
+  /** Raindrops on the glass: a faint veil, drops of all sizes, big ones running down with a wet trail. */
+  function glassLayer(layer, level, night) {
+    var sprite = dropSprite(night), pane = canvas(W, H), px = pane.ctx;
+    px.fillStyle = css(night ? 0x2E141E30 : 0x29E1E8EE);
+    px.fillRect(0, 0, W, H);
+    var count = level === 0 ? 130 : level === 1 ? 200 : 280, small = level === 0 ? 0.7 : 1;
+    px.fillStyle = css(night ? 0x59D2DCF0 : 0x99FFFFFF);
+    for (var i = 0; i < count; i++) {
+      var d = glass.drops[i], r = d.r * small;
+      if (r < 1.4) { px.fillRect(d.x, d.y, 1.5, 1.5); continue; }
+      px.drawImage(sprite, d.x - r * 1.19, d.y - r * 1.19 * d.sq, r * 2.38, r * 2.38 * d.sq);
+    }
+    layer.appendChild(pane.el);
+    var runners = level === 0 ? 2 : level === 1 ? 4 : 6;
+    for (i = 0; i < runners; i++) {
+      var rn = glass.runners[i], t = canvas(80, 560, rn.x - 40, 0), tx = t.ctx, y = 540;
+      tx.strokeStyle = css(night ? 0x24C8D7F0 : 0x47FFFFFF);
+      tx.lineWidth = Math.max(1, rn.r * 0.45);
+      tx.lineCap = 'round';
+      tx.lineJoin = 'round';
+      tx.beginPath();
+      for (var yy = 0; yy <= y; yy += 12) {
+        if (yy === 0) tx.moveTo(40 + wobble(yy, rn.wob), yy); else tx.lineTo(40 + wobble(yy, rn.wob), yy);
+      }
+      tx.stroke();
+      for (yy = y - 40; yy > 0; yy -= 46) {
+        var br = 2 + Math.abs(Math.sin(yy * 1.7 + rn.wob)) * 2.5;
+        tx.drawImage(sprite, 40 + wobble(yy, rn.wob) - br, yy - br, br * 2, br * 2);
+      }
+      tx.drawImage(sprite, 40 + wobble(y, rn.wob) - rn.r * 1.15, y - rn.r * 1.35, rn.r * 2.3, rn.r * 2.7);
+      layer.appendChild(t.el);
+      // From above the screen to below it: the head at -200 .. 1280, the trail 540 px behind it
+      move(t.el, 'transform: translate3d(0,-740px,0)', 'transform: translate3d(0,740px,0)', 1480 / rn.speed, rn.ph, false,
+          'transform: translate3d(0,' + Math.round(rn.ph * 1480 - 740) + 'px,0)');
+    }
+  }
+
+  function buildInk(s, kind, drizzle, hour, ctx) {
+    var l = inkLook(kind, hour), night = l.night >= 0.5, i;
+    if (ctx.elev !== null && !l.moon && l.sun0 !== 0) l.sy = sunY(ctx.elev, l.sy);   // the sun as high as it really is
+
+    var base = canvas(16, H, 0, 0);
+    base.el.style.width = W + 'px';
+    base.ctx.fillStyle = linear(base.ctx, 0, H * 0.62, [[0, css(l.sky0)], [1, css(l.sky1)]]);
+    base.ctx.fillRect(0, 0, 16, H);
+    s.appendChild(base.el);
+    var far = depthLayer(s, FAR);
+
+    // Stars, twinkling each at its own pace (three groups)
+    if (l.stars > 0.01) {
+      var rnd = random(5), groups = [];
+      for (i = 0; i < 3; i++) groups.push(canvas(W, H * 0.42));
+      for (i = 0; i < 70; i++) {
+        var gx = groups[i % 3].ctx;
+        gx.fillStyle = css(0xFFF0E8D2);
+        gx.beginPath();
+        circle(gx, rnd() * W, rnd() * H * 0.42, (0.6 + rnd() * 0.9) * 1.4);
+        gx.fill();
+      }
+      var starLayer = div('wsky-part', far);
+      starLayer.style.opacity = l.stars;
+      for (i = 0; i < 3; i++) {
+        starLayer.appendChild(groups[i].el);
+        move(groups[i].el, 'opacity: 0.35', 'opacity: 0.8', 2.4, i / 3, true, 'opacity: 0.6');
       }
     }
 
-    // Wash: lighter at the bottom by day (the shelf reads on it), darker at the top and bottom at night and in the rain.
-    var wash = canvas(W, H), wx = wash.ctx, dim = night || kind === STORM || kind === RAIN;
-    wx.fillStyle = dim ? linear(wx, 0, H, [[0, css(0x40040810)], [0.3, css(0x00040810)], [0.6, css(0x00040810)], [1, css(0x73040810)]])
-        : linear(wx, H * 0.55, H, [[0, css(0x00F0F4FA)], [1, css(0x8CF0F4FA)]]);
-    wx.fillRect(0, 0, W, H);
-    if (kind === RAIN || kind === STORM) {   // the spray where the rain lands, rising from the bottom
-      var spray = night ? 0x1E788CAF : 0x26DCE4EE;
-      wx.fillStyle = linear(wx, H * 0.6, H * 0.8, [[0, css(spray, 0)], [1, css(spray)]]);
-      wx.fillRect(0, H * 0.6, W, H * 0.4);
+    // The sun or the moon: a soft glow, the disc lit from the top, a few wavy brush bands across its lower half
+    if (l.sun0 !== 0 && l.sunA > 0.01) {
+      var a = Math.min(1, l.sunA), r = l.sr, size = r * 6, d = canvas(size, size, l.sx - size / 2, l.sy - size / 2), dx = d.ctx, c = size / 2;
+      var glowA = l.moon ? 0.2 * (0.3 + 0.7 * ctx.moon.lit) : 0.16;
+      dx.globalAlpha = a;
+      dx.fillStyle = radial(dx, c, c, r * 3, [[0, css(l.sun0, glowA)], [0.27, css(l.sun0, glowA)], [1, css(withAlpha(l.sun0, 0))]]);
+      dx.fillRect(0, 0, size, size);
+      var disc = canvas(size, size), ox = disc.ctx;
+      ox.beginPath();
+      circle(ox, c, c, r);
+      ox.fillStyle = linear(ox, c - r, c + r, [[0, css(l.sun0)], [0.5, css(blend(l.sun0, l.sun1, 0.3))], [1, css(blend(l.sun1, l.sky1, l.moon ? 0 : 0.25))]]);
+      ox.fill();
+      ox.save();
+      ox.beginPath();
+      circle(ox, c, c, r);
+      ox.clip();
+      ox.fillStyle = css(l.moon ? 0x14FFFAEB : 0x33FFF2E4);
+      for (i = 0; i < 4; i++) {
+        var by = c + r * (0.02 + i * 0.22);
+        ox.beginPath();
+        ox.moveTo(c - r, c + r * 1.2);
+        for (var xx = -r; xx <= r + 0.01; xx += r / 12) ox.lineTo(c + xx, by + Math.sin(xx / r * 3 + i * 1.3) * r * 0.06);
+        ox.lineTo(c + r, c + r * 1.2);
+        ox.closePath();
+        ox.fill();
+      }
+      ox.restore();
+      if (l.moon) {   // the moon in its phase: the dark side only faintly there
+        ox.globalCompositeOperation = 'destination-in';
+        ox.fillStyle = '#000';
+        moonPath(ox, c, c, r, ctx.moon, ctx.south);
+        ox.fill();
+        dx.fillStyle = css(blend(l.sky0, 0xFF000000, 0.2), 0.45);
+        dx.beginPath();
+        circle(dx, c, c, r);
+        dx.fill();
+      }
+      dx.setTransform(1, 0, 0, 1, 0, 0);
+      dx.drawImage(disc.el, 0, 0);
+      far.appendChild(d.el);
     }
-    if (kind === FOG) {   // a veil of haze over everything
-      wx.fillStyle = css(night ? 0xFF2C3442 : 0xFFECEEF0, night ? 0.12 : 0.18);
-      wx.fillRect(0, 0, W, H);
-    }
-    wash.el.className = 'wsky-wash';
-    s.appendChild(wash.el);
 
-    if (rules.length) {
-      var style = document.createElement('style');
-      style.textContent = rules.join('\n');
-      s.appendChild(style);
+    // Soft cloud washes: partly cloudy keeps a composition swaying in place; cloudier skies drift across
+    var clouds = depthLayer(s, MID * 0.6);
+    if (l.clouds > 0) {
+      var tone = night ? blend(l.sky1, l.far, 0.5) : kind === STORM ? blend(l.sky0, l.near, 0.3)
+          : kind >= CLOUDY ? blend(blend(l.sky1, 0xFFFFFFFF, 0.55), l.far, 0.12) : blend(l.sky1, 0xFFFFFFFF, 0.92), fade = 1;
+      if (!night && kind !== STORM && l.sunA > 0) {   // a low sun: the clouds melt into the sky's own warm colour
+        var low = clamp((l.sy - 250) / 220, 0, 1);
+        if (low > 0) {
+          tone = blend(tone, blend(blend(l.sky0, l.sky1, 0.45), 0xFFFFFFFF, 0.14), (kind >= CLOUDY ? 0.5 : 0.9) * low);
+          fade = 1 - (kind >= CLOUDY ? 0.15 : 0.35) * low;
+        }
+      }
+      var art = [inkCloud(0, tone, fade), inkCloud(1, tone, fade), inkCloud(2, tone, fade)];
+      for (i = 0; i < l.clouds; i++) {
+        var img = image(art[i % 3], 'wsky-cloud', clouds), width, y;
+        if (kind === PARTLY && i < ANCHORS.length) {
+          var an = ANCHORS[i];
+          width = 1100 * an[2];
+          y = an[1];
+          img.style.opacity = an[3];
+          move(img, 'transform: translate3d(' + (an[0] - 90) + 'px,' + y + 'px,0)', 'transform: translate3d(' + (an[0] + 90) + 'px,' + y + 'px,0)',
+              (140 + i * 35) / 2, (i * 1.7) / (Math.PI * 2), true, 'transform: translate3d(' + an[0] + 'px,' + y + 'px,0)');
+        } else {
+          var cl = inkClouds[i];
+          width = 1100 * cl.len * (kind >= CLOUDY ? 1.3 : 1);
+          y = cl.y - 40;
+          move(img, 'transform: translate3d(' + -width + 'px,' + y + 'px,0)', 'transform: translate3d(' + W + 'px,' + y + 'px,0)',
+              cl.dur, cl.ph, false, 'transform: translate3d(' + (cl.ph * (W + width) - width) + 'px,' + y + 'px,0)');
+        }
+        img.style.width = width + 'px';
+        img.style.height = 300 * width / 1100 + 'px';
+      }
     }
-    s.setAttribute('data-code', code);
-    return s;
+    var mid = depthLayer(s, MID);
+
+    // The mountains, far to near (two ridges in each depth), with mist drifting between the depths
+    var mistColor = l.sky1, streak = null, layers = [far, mid, null];
+    for (var g = 0; g < 3; g++) {
+      var layer = g === 2 ? depthLayer(s, NEAR) : depthLayer(s, [FAR, MID][g]);
+      layers[g] = layer;
+      var bw = W + 2 * MARGIN, bh = H - TOP, rc = canvas(bw, bh, -MARGIN, TOP, RES[g]), rx = rc.ctx;
+      rx.translate(MARGIN, -TOP);
+      for (var j = g * 2; j < g * 2 + 2; j++) {
+        var rr = RIDGES[j], crest = blend(l.far, l.near, Math.pow(j / 5, 1.15));
+        if (l.fog) crest = blend(crest, mistColor, j < 4 ? 0.55 - j * 0.08 : 0.25);
+        rx.beginPath();
+        rx.moveTo(-MARGIN, H);
+        for (var x = -160; x <= 2080; x += 8) rx.lineTo(x, ridgeY(x, rr));
+        rx.lineTo(W + MARGIN, H);
+        rx.closePath();
+        rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.4, rr[0] + 150, [[0, css(crest)], [0.5, css(blend(crest, mistColor, 0.3))], [1, css(blend(crest, mistColor, 0.6))]]);
+        rx.fill();
+        rx.save();   // contour lines flowing down from the crest
+        rx.clip();
+        rx.strokeStyle = css(blend(crest, night ? 0xFF8899AA : 0xFF000000, night ? 0.25 : 0.3), 0.4);
+        rx.lineWidth = 1.3;
+        for (var k = 1; k <= 4; k++) {
+          var off = k * k * 4 + 6;
+          rx.beginPath();
+          for (x = -160; x <= 2080; x += 8) {
+            var cy = ridgeY(x + k * 15, rr) + off + 7 * Math.sin(x * 0.011 + k * 1.7 + j);
+            if (x === -160) rx.moveTo(x, cy); else rx.lineTo(x, cy);
+          }
+          rx.stroke();
+        }
+        rx.restore();
+      }
+      layer.appendChild(rc.el);
+      if (g === 2 && !l.fog && l.mist < 1.2) continue;
+      var ma = l.fog ? 0.9 : Math.min(0.95, (night ? 0.35 : 0.5) * l.mist);
+      if (!streak) streak = mist(opaque(mistColor));
+      var m = image(streak, 'wsky-mist', layer);
+      m.style.top = (440 + g * 110) + 'px';
+      m.style.opacity = ma;
+      move(m, 'transform: translate3d(-540px,0,0)', 'transform: translate3d(-140px,0,0)', (50 + g * 15) / 2, g * 2 / (Math.PI * 2), true,
+          'transform: translate3d(-340px,0,0)');
+    }
+
+    var near = depthLayer(s, NEAR);
+    if (kind === STORM) lightning(s, layers[0], mid);
+    if (kind === RAIN || kind === STORM) {   // light rain outside, faint, and the drops on the glass in front
+      rain(near, kind === STORM, [css(night ? 0x0FD2DCEB : 0x0E323E4A), css(night ? 0x1BD2DCEB : 0x18323E4A)], [1.2, 1.8], 6.8,
+          [kind === STORM ? 28 : 18, kind === STORM ? 12 : 8]);
+    }
+    if (drizzle || kind === RAIN || kind === STORM) glassLayer(depthLayer(s, NEAR * 0.15), drizzle ? 0 : kind === STORM ? 2 : 1, night);
+    return night || kind === STORM;
   }
 
-  function place(s) {
-    var depth = [['.wsky-far', FAR], ['.wsky-mid', MID], ['.wsky-near', NEAR]];
-    for (var i = 0; i < depth.length; i++) {
-      var el = s.querySelector(depth[i][0]);
-      if (el) transform(el, 'translate3d(' + Math.round(-parallax * depth[i][1]) + 'px,' + (i ? 0 : Math.round(-Math.abs(parallax) * 4)) + 'px,0)');
-    }
-  }
+  // MARK: - Scenes over time
 
-  // MARK: - The sky, whichever it is
+  var holder = null, parallax = 0, input = null, current = null, timer = 0, lightText = false;
 
   function kind(code) {
     if (code === null || code === undefined || code < 0) return PARTLY;
@@ -460,40 +880,108 @@ var Sky = (function () {
     return CLOUDY;   // overcast, and snow (a heavy grey sky)
   }
 
+  /**
+   * The sky now for these settings: which scene, and how long its fade into the next takes. The weather sky steps by
+   * 1/40 of the way from day to night (as the sun goes from 3° above the horizon to 9° below it, a twilight as long as
+   * it really is there today); the mountains by 3 minutes of their day.
+   */
+  function state(o) {
+    var now = Date.now(), lat = parseFloat(o.lat), lon = parseFloat(o.lon), ok = !isNaN(lat) && !isNaN(lon);
+    var s = ok ? sun(now, lat, lon) : {elev: null, polar: 'none'};
+    var k = kind(o.code), drizzle = o.code >= 51 && o.code <= 57, ctx = {elev: o.theme === 'auto' ? s.elev : null, moon: moonPhase(now), south: lat < 0};
+    if (o.style === 'ink') {
+      var hour = o.theme === 'light' ? 12 : o.theme === 'dark' ? 0 : ok && s.polar !== 'none' ? fixedHour(now, s) : new Date(now).getHours() + new Date(now).getMinutes() / 60;
+      var step = Math.round(hour * 20) / 20;
+      // A step is 3 minutes of the fixed day: longer in real time on a long summer day, shorter in winter. Its fade
+      // lasts that long, and a little more (the check runs every 20 s), so the next one starts before it ends.
+      var ratio = s.rise && now >= s.rise && now <= s.set ? (s.set - s.rise) / 3600000 / (SUNSET - SUNRISE) : 1;
+      return {key: 'ink' + (drizzle ? 'd' : k) + '@' + step, weather: 'ink' + (drizzle ? 'd' : k), seconds: Math.round(180 * ratio) + 25,
+        build: function (scene) { return buildInk(scene, drizzle ? CLOUDY : k, drizzle, step, ctx); }};
+    }
+    function nightAt(t) {
+      if (o.theme === 'light') return 0;
+      if (o.theme === 'dark') return 1;
+      if (!ok) { var h = new Date(t).getHours(); return h < 6 || h >= 18 ? 1 : 0; }
+      return smooth((3 - sun(t, lat, lon).elev) / 12);
+    }
+    var n = nightAt(now), q = Math.round(n * 40) / 40;
+    // How long the sky takes to the next 1/40 at today's pace of the dusk (or the dawn): the fade lasts that long.
+    var rate = Math.abs(nightAt(now + 120000) - n) / 120;
+    return {key: 'sky' + k + '@' + q, weather: 'sky' + k, seconds: Math.round(clamp(rate > 0 ? 1 / 40 / rate : 600, 20, 600)) + 25,
+      build: function (scene) { return buildWeather(scene, k, q, ctx); }};
+  }
+
+  function place(s) {
+    var list = s.querySelectorAll('[data-depth]');
+    for (var i = 0; i < list.length; i++) {
+      transform(list[i], 'translate3d(' + Math.round(-parallax * parseFloat(list[i].getAttribute('data-depth'))) + 'px,0,0)');
+    }
+  }
+
+  /** Builds the scene for now when it changed, and fades it in over the last ones (removed once it covers them). */
+  function update() {
+    if (!holder || !input) return;
+    var st = state(input);
+    if (current && st.key === current.key) return;
+    var first = !current, same = current && current.weather === st.weather;
+    var scene = div('wsky-scene', null);
+    rules = [];
+    lightText = st.build(scene);
+    if (rules.length) {
+      var style = document.createElement('style');
+      style.textContent = rules.join('\n');
+      scene.appendChild(style);
+    }
+    place(scene);
+    // Time going by: a slow fade lasting the whole step, so the sky never stands still between two of them. A new
+    // weather (or a new background): a few seconds.
+    var seconds = same ? st.seconds : first ? 1 : 3;
+    var fade = 'opacity ' + seconds + 's ' + (same ? 'linear' : 'ease-in-out');
+    scene.style.webkitTransition = fade;
+    scene.style.transition = fade;
+    holder.appendChild(scene);
+    void scene.offsetWidth;   // laid out transparent first, so it fades in
+    scene.className += ' on';
+    current = {key: st.key, weather: st.weather, el: scene};
+    setTimeout(function () {   // fully in: what's under it goes
+      if (scene.parentNode !== holder) return;
+      while (holder.firstChild && holder.firstChild !== scene) holder.removeChild(holder.firstChild);
+    }, seconds * 1000 + 200);
+  }
+
   return {
-    /** Whether this weather darkens the sky enough that the home screen's text turns light (rain, storms). */
-    dark: function (code) { var k = kind(code); return k === RAIN || k === STORM; },
-
     /**
-     * Shows the sky for this weather code (Open-Meteo's, or null while there's none yet) at this time of day, in
-     * `into`. The same sky again changes nothing; another fades in over 2 s, and the last one goes.
+     * Shows a background in `into`: {style: 'ink' (mountains) or 'sky', code: the weather (Open-Meteo, or null), lat,
+     * lon: the city, theme: 'auto', 'light' (always day) or 'dark' (always night)}. The same again changes nothing;
+     * time going by is followed from here (every 20 s).
      */
-    show: function (into, code, night) {
-      var key = kind(code) + (night ? 'n' : 'd');
-      if (into === holder && key === sceneKey) return;
-      holder = into;
-      sceneKey = key;
-      var old = scene;
-      scene = build(kind(code), !!night, code);
-      place(scene);
-      holder.appendChild(scene);
-      void scene.offsetWidth;   // laid out transparent first, so it fades in
-      scene.className += ' on';
-      if (old) setTimeout(function () { if (old.parentNode) old.parentNode.removeChild(old); }, 2200);
+    show: function (into, options) {
+      if (into !== holder) {
+        holder = into;
+        current = null;
+      }
+      input = options;
+      update();
+      if (!timer) timer = setInterval(function () { if (!document.hidden) update(); }, 20000);
     },
 
-    /** Takes the sky away (Background > Picks). */
+    /** Whether the sky shown is dark enough for the night's light text (night, dusk, rain or a storm). */
+    lightText: function () { return lightText; },
+
+    /** Takes the background away (Background > Picks). */
     hide: function () {
-      if (scene && scene.parentNode) scene.parentNode.removeChild(scene);
-      scene = null;
-      sceneKey = '';
+      if (holder) while (holder.firstChild) holder.removeChild(holder.firstChild);
+      current = null;
+      input = null;
+      clearInterval(timer);
+      timer = 0;
     },
 
-    /** -1 (the first app on the shelf) to 1 (the last): the three depths shift a little, near ones the most. */
+    /** -1 (the first app on the shelf) to 1 (the last): the depths shift a little, near ones the most. */
     parallax: function (p) {
       if (still || p === parallax) return;
       parallax = p;
-      if (scene) place(scene);
+      if (current) place(current.el);
     }
   };
 })();
