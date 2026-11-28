@@ -165,6 +165,20 @@ var Sky = (function () {
     clocked(el, name, seconds, phase, alternate);
   }
 
+  /** A CSS animation through several keyframes ([percent, declarations]), round and round, from the wall clock. */
+  function frames(el, steps, seconds, phase) {
+    if (still) return;
+    var name = 'wsky' + (++uid), body = '';
+    for (var i = 0; i < steps.length; i++) {
+      var parts = steps[i][1].split('; '), d = [];
+      for (var j = 0; j < parts.length; j++) d.push(decl(parts[j]));
+      body += steps[i][0] + '% { ' + d.join('; ') + ' } ';
+    }
+    rules.push('@-webkit-keyframes ' + name + ' { ' + body + '}');
+    rules.push('@keyframes ' + name + ' { ' + body + '}');
+    clocked(el, name, seconds, phase, false);
+  }
+
   function clocked(el, name, seconds, phase, alternate) {
     var cycle = alternate ? seconds * 2 : seconds, at = Date.now() / 1000 / cycle + (phase || 0);
     var v = name + ' ' + seconds + 's ' + (alternate ? 'ease-in-out infinite alternate' : 'linear infinite') + ' '
@@ -217,6 +231,233 @@ var Sky = (function () {
     for (var a = -90; a <= 90; a += 6) ctx.lineTo(x + side * r * Math.cos(a * RAD), y + r * Math.sin(a * RAD));
     for (var yy = r; yy >= -r; yy -= r / 15) ctx.lineTo(x + side * phase.k * Math.sqrt(Math.max(0, r * r - yy * yy)), y + yy);
     ctx.closePath();
+  }
+
+  // MARK: - The night sky over the city
+
+  /*
+   * The real stars (web/stars.js, the Yale Bright Star Catalogue), the Milky Way, the bright planets and now and then a
+   * shooting star, as they stand over the city now. The view faces the pole that's up there (Polaris in the north, the
+   * south celestial pole in the south), as if looking past the mountains at it: there the whole sky turns about one
+   * point, so it is drawn once and then turned by a single CSS rotation, one turn per sidereal day. Stars fade with the
+   * dusk, and the faint ones go under a bright moon that's up.
+   */
+
+  var SIDEREAL = 86164.0905;   // seconds in a turn of the sky
+  var HORIZON = 640, POLE_X = 900;   // where the horizon lies on the screen (behind the ridges), and the pole's x
+
+  /** Local sidereal time (degrees) for a moment and a longitude. */
+  function siderealDeg(ms, lon) {
+    var d = ms / 86400000 + 2440587.5 - 2451545.0;
+    return ((280.46061837 + 360.98564736629 * d + lon) % 360 + 360) % 360;
+  }
+
+  function altitude(ra, dec, ms, lat, lon) {
+    var h = (siderealDeg(ms, lon) - ra) * RAD, la = lat * RAD, de = dec * RAD;
+    return Math.asin(Math.sin(la) * Math.sin(de) + Math.cos(la) * Math.cos(de) * Math.cos(h)) / RAD;
+  }
+
+  /** Ecliptic (degrees) to equatorial: [right ascension, declination]. */
+  function equatorial(lambda, beta) {
+    var e = 23.4393 * RAD, l = lambda * RAD, b = beta * RAD;
+    var x = Math.cos(b) * Math.cos(l), y = Math.cos(b) * Math.sin(l) * Math.cos(e) - Math.sin(b) * Math.sin(e);
+    var z = Math.cos(b) * Math.sin(l) * Math.sin(e) + Math.sin(b) * Math.cos(e);
+    return [(Math.atan2(y, x) / RAD + 360) % 360, Math.asin(z) / RAD];
+  }
+
+  /** The moon's height above the horizon (degrees), from the usual low-precision lunar terms. */
+  function moonAltitude(ms, lat, lon) {
+    var d = ms / 86400000 + 2440587.5 - 2451545.0;
+    var L = 218.316 + 13.176396 * d, M = (134.963 + 13.064993 * d) * RAD, F = (93.272 + 13.229350 * d) * RAD;
+    var q = equatorial(L + 6.289 * Math.sin(M), 5.128 * Math.sin(F));
+    return altitude(q[0], q[1], ms, lat, lon);
+  }
+
+  // The bright planets' orbits (JPL's approximate elements for 1800-2050): a, e, I, L, perihelion, node, then the rates
+  // per century; their brightness at 1 AU from the sun and the earth; their color.
+  var PLANETS = [
+    [[0.72333566, 0.00677672, 3.39467605, 181.97909950, 131.60246718, 76.67984255],
+      [0.00000390, -0.00004107, -0.00078890, 58517.81538729, 0.00268329, -0.27769418], -4.4, 0xFFFFF6E0],
+    [[1.52371034, 0.09339410, 1.84969142, -4.55343205, -23.94362959, 49.55953891],
+      [0.00001847, 0.00007882, -0.00813131, 19140.30268499, 0.44441088, -0.29257343], -1.5, 0xFFFFB27A],
+    [[5.20288700, 0.04838624, 1.30439695, 34.39644051, 14.72847983, 100.47390909],
+      [-0.00011607, -0.00013253, -0.00183714, 3034.74612775, 0.21252668, 0.20469106], -9.4, 0xFFFFF0D8],
+    [[9.53667594, 0.05386179, 2.48599187, 49.95424423, 92.59887831, 113.66242448],
+      [-0.00125060, -0.00050991, 0.00193609, 1222.49362201, -0.41897216, -0.28867794], -8.9, 0xFFF5E2B8]];
+  var EARTH = [[1.00000261, 0.01671123, -0.00001531, 100.46457166, 102.93768193, 0],
+    [0.00000562, -0.00004392, -0.01294668, 35999.37244981, 0.32327364, 0]];
+
+  /** Where a planet is around the sun (AU, ecliptic) at T centuries from J2000. */
+  function orbit(el, rate, T) {
+    var a = el[0] + rate[0] * T, e = el[1] + rate[1] * T, I = (el[2] + rate[2] * T) * RAD, L = el[3] + rate[3] * T;
+    var peri = el[4] + rate[4] * T, node = (el[5] + rate[5] * T) * RAD, M = ((L - peri) % 360 + 540) % 360 - 180, w = (peri - el[5] - rate[5] * T) * RAD;
+    var E = M * RAD;
+    for (var i = 0; i < 6; i++) E = E - (E - e * Math.sin(E) - M * RAD) / (1 - e * Math.cos(E));
+    var x1 = a * (Math.cos(E) - e), y1 = a * Math.sqrt(1 - e * e) * Math.sin(E);
+    var cw = Math.cos(w), sw = Math.sin(w), cn = Math.cos(node), sn = Math.sin(node), ci = Math.cos(I), si = Math.sin(I);
+    return [(cw * cn - sw * sn * ci) * x1 + (-sw * cn - cw * sn * ci) * y1,
+      (cw * sn + sw * cn * ci) * x1 + (-sw * sn + cw * cn * ci) * y1, sw * si * x1 + cw * si * y1];
+  }
+
+  /** The planets tonight: [right ascension, declination, magnitude, color]. */
+  function planets(ms) {
+    var T = (ms / 86400000 + 2440587.5 - 2451545.0) / 36525, earth = orbit(EARTH[0], EARTH[1], T), out = [], e = 23.4393 * RAD;
+    for (var i = 0; i < PLANETS.length; i++) {
+      var p = orbit(PLANETS[i][0], PLANETS[i][1], T), x = p[0] - earth[0], y = p[1] - earth[1], z = p[2] - earth[2];
+      var r = Math.sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]), dist = Math.sqrt(x * x + y * y + z * z);
+      var ye = y * Math.cos(e) - z * Math.sin(e), ze = y * Math.sin(e) + z * Math.cos(e);
+      out.push([(Math.atan2(ye, x) / RAD + 360) % 360, Math.atan2(ze, Math.sqrt(x * x + ye * ye)) / RAD,
+        PLANETS[i][2] + 5 * Math.log(r * dist) / Math.LN10, PLANETS[i][3]]);
+    }
+    return out;
+  }
+
+  /** A star's color from its B-V index: blue-white for hot stars, through white and yellow, to orange. */
+  var BV = [[-0.4, 0xFF9BB2FF], [0, 0xFFCAD8FF], [0.3, 0xFFF4F4FF], [0.6, 0xFFFFF4E8], [1.0, 0xFFFFD9AE], [1.6, 0xFFFFC27A]];
+  function starColor(bv) {
+    if (bv <= BV[0][0]) return BV[0][1];
+    for (var i = 1; i < BV.length; i++) if (bv <= BV[i][0]) return blend(BV[i - 1][1], BV[i][1], (bv - BV[i - 1][0]) / (BV[i][0] - BV[i - 1][0]));
+    return BV[BV.length - 1][1];
+  }
+
+  // The galactic pole and the celestial pole's galactic longitude (J2000), for the Milky Way's line across the sky.
+  var GAL_RA = 192.85948, GAL_DEC = 27.12825, GAL_L = 122.93192;
+  function galactic(l, b) {
+    var lr = (GAL_L - l) * RAD, br = b * RAD, gd = GAL_DEC * RAD;
+    var dec = Math.asin(Math.sin(br) * Math.sin(gd) + Math.cos(br) * Math.cos(gd) * Math.cos(lr));
+    var ra = GAL_RA + Math.atan2(Math.cos(br) * Math.sin(lr), Math.sin(br) * Math.cos(gd) - Math.cos(br) * Math.sin(gd) * Math.cos(lr)) / RAD;
+    return [(ra + 360) % 360, dec / RAD];
+  }
+
+  // Meteor showers' peaks (month, day): around them, more shooting stars.
+  var SHOWERS = [[1, 3], [4, 22], [5, 6], [8, 12], [10, 21], [11, 17], [12, 14]];
+
+  /**
+   * The night sky in `parent` for a scene: `o` {now, lat, lon, moonWash (0..1: how much a bright moon up there washes
+   * out), ink (warmer, softer colors for the mountains), milky (0..1)}.
+   */
+  function starSky(parent, o) {
+    var north = o.lat >= 0, pole = Math.abs(o.lat);
+    var scale = Math.min(13, (HORIZON - 90) / Math.max(pole, 8)), py = HORIZON - pole * scale;
+    var R = 40 + Math.max(Math.sqrt(POLE_X * POLE_X + Math.max(py, HORIZON - py) * Math.max(py, HORIZON - py)),
+        Math.sqrt((W - POLE_X) * (W - POLE_X) + Math.max(py, HORIZON - py) * Math.max(py, HORIZON - py)));
+    R = Math.ceil(R);
+    var lst = siderealDeg(o.now, o.lon), limit = 5.0 - 2.2 * o.moonWash;
+    function place(ra, dec) {   // on the turning disc (its centre the pole)
+      var p = (north ? 90 - dec : 90 + dec) * scale, h = (lst - ra) * RAD;
+      return [R + (north ? -1 : 1) * p * Math.sin(h), R - p * Math.cos(h), p];
+    }
+
+    // Above the horizon only: everything below it fades out under the ridges
+    var view = div('wsky-part', parent), fade = '#000 ' + (HORIZON - 90) + 'px, rgba(0,0,0,0) ' + HORIZON + 'px';
+    view.style.webkitMaskImage = '-webkit-linear-gradient(top, ' + fade + ')';
+    view.style.maskImage = 'linear-gradient(' + fade + ')';
+    var heaven = div('wsky-heaven', view);
+    heaven.style.left = (POLE_X - R) + 'px';
+    heaven.style.top = (py - R) + 'px';
+    heaven.style.width = heaven.style.height = 2 * R + 'px';
+
+    // The Milky Way: a soft band along the galactic plane, brightest toward the galaxy's centre (Sagittarius) and in Cygnus
+    if (o.milky > 0.02) {
+      // Clouds of light of all sizes scattered about the plane (thicker near it), brightest toward Sagittarius and in
+      // Cygnus, with darker lanes where none fall: drawn small and soft, the way it looks to the eye. At full size: its
+      // faint gradients, scaled up, would show their dithering as a grid.
+      var mw = canvas(2 * R, 2 * R, 0, 0, 1), mx = mw.ctx, tone = o.ink ? 0xFFF3EAD6 : 0xFFDCE4FF, mr = random(21);
+      for (var n2 = 0; n2 < 900; n2++) {
+        var l = mr() * 360, dl = Math.min(l, 360 - l);
+        var glow = 0.3 + 0.7 * Math.exp(-dl * dl / 2500) + 0.35 * Math.exp(-(l - 78) * (l - 78) / 150);
+        var b = (mr() + mr() + mr() - 1.5) * 9 * (0.6 + 0.4 * glow);
+        if (l > 20 && l < 60 && Math.abs(b - 1.5) < 2) continue;   // the Great Rift, in Aquila and Cygnus
+        var g = galactic(l, b), q = place(g[0], g[1]);
+        if (q[2] > R + 200) continue;
+        var size = (1.5 + mr() * 4.5) * scale;
+        softOval(mx, q[0], q[1], size, size * (0.6 + mr() * 0.4), size, tone, 0.07 * glow * (0.4 + mr() * 0.6));
+      }
+      mw.el.style.opacity = o.milky;
+      heaven.appendChild(mw.el);
+    }
+
+    // The stars, brightest first, down to the faintest the sky shows tonight; the brightest also glow and twinkle
+    var sky = canvas(2 * R, 2 * R), sx = sky.ctx, list = window.STARS || [], twinkle = [];
+    for (var i = 0; i + 3 < list.length; i += 4) {
+      var mag = list[i + 2] / 100;
+      if (mag > limit) break;
+      var q2 = place(list[i] / 100, list[i + 1] / 100);
+      if (q2[2] > R) continue;
+      // Size and brightness from the magnitude: never under a pixel and a half, so the faint ones still show on a TV
+      var color = starColor(list[i + 3] / 100), r = clamp(2.4 - 0.3 * mag, 0.8, 3.2);
+      var a = clamp(0.5 + (limit - mag) / 3, 0.35, 1);
+      if (o.ink) color = blend(color, 0xFFF0E8D2, 0.45);
+      if (mag < 1.6) twinkle.push([q2[0], q2[1], r, color, i]);
+      if (mag < 2.2) {
+        sx.fillStyle = radial(sx, q2[0], q2[1], r * 4.5, [[0, css(color, 0.22 * a)], [1, css(color, 0)]]);
+        sx.fillRect(q2[0] - r * 4.5, q2[1] - r * 4.5, r * 9, r * 9);
+      }
+      sx.fillStyle = css(color, a);
+      sx.beginPath();
+      circle(sx, q2[0], q2[1], r);
+      sx.fill();
+    }
+    heaven.appendChild(sky.el);
+    var rnd = random(13);
+    for (i = 0; i < twinkle.length; i++) {
+      var t = twinkle[i], dot = div('wsky-star', heaven);
+      dot.style.left = (t[0] - t[2] * 1.6) + 'px';
+      dot.style.top = (t[1] - t[2] * 1.6) + 'px';
+      dot.style.width = dot.style.height = t[2] * 3.2 + 'px';
+      dot.style.background = '-webkit-radial-gradient(' + css(t[3]) + ' 30%, ' + css(t[3], 0) + ' 70%)';
+      dot.style.background = 'radial-gradient(' + css(t[3]) + ' 30%, ' + css(t[3], 0) + ' 70%)';
+      move(dot, 'opacity: 0.15', 'opacity: 0.85', 1.2 + rnd() * 1.8, rnd(), true, 'opacity: 0.5');
+    }
+
+    // The planets: steady points, bright as they are tonight
+    var ps = planets(o.now);
+    for (i = 0; i < ps.length; i++) {
+      var pp = ps[i];
+      if (pp[2] > limit) continue;
+      var q3 = place(pp[0], pp[1]);
+      if (q3[2] > R) continue;
+      var pr = clamp(2.2 - 0.3 * pp[2], 1.4, 3.6), pc = o.ink ? blend(pp[3], 0xFFF0E8D2, 0.3) : pp[3];
+      sx.fillStyle = radial(sx, q3[0], q3[1], pr * 5, [[0, css(pc, 0.3)], [1, css(pc, 0)]]);
+      sx.fillRect(q3[0] - pr * 5, q3[1] - pr * 5, pr * 10, pr * 10);
+      sx.fillStyle = css(pc);
+      sx.beginPath();
+      circle(sx, q3[0], q3[1], pr);
+      sx.fill();
+    }
+
+    // The sky turns about the pole, one turn per sidereal day, from where it stands now
+    move(heaven, 'transform: rotate(0deg)', 'transform: rotate(' + (north ? -360 : 360) + 'deg)', SIDEREAL, -(o.now / 1000 / SIDEREAL), false,
+        'transform: rotate(0deg)');
+
+    // Shooting stars, now and then (more around a shower's peak), in the part of the sky above the horizon
+    var day = new Date(o.now), shower = false;
+    for (i = 0; i < SHOWERS.length; i++) {
+      var peak = new Date(day.getFullYear(), SHOWERS[i][0] - 1, SHOWERS[i][1]);
+      if (Math.abs(day - peak) < 3 * 86400000) shower = true;
+    }
+    var cycles = shower ? [17, 23, 31, 41, 53, 67] : [53, 89, 131];
+    for (i = 0; i < cycles.length && !still; i++) {
+      var streak = canvas(260, 6), sk = streak.ctx, x0 = 300 + rnd() * 1300, y0 = 40 + rnd() * 300, angle = 18 + rnd() * 30;
+      var grad = sk.createLinearGradient(0, 0, 260, 0);
+      grad.addColorStop(0, css(0x00FFFFFF));
+      grad.addColorStop(1, css(o.ink ? 0xFFFFF6E6 : 0xFFF4F7FF));
+      sk.fillStyle = grad;
+      sk.beginPath();
+      sk.moveTo(0, 3);
+      sk.lineTo(254, 1.5);
+      sk.arc(254, 3, 1.5, -Math.PI / 2, Math.PI / 2, false);
+      sk.closePath();
+      sk.fill();
+      streak.el.style.opacity = 0;
+      view.appendChild(streak.el);
+      var dx = Math.cos(angle * RAD) * 240, dy = Math.sin(angle * RAD) * 240;
+      var start = 'translate3d(' + x0 + 'px,' + y0 + 'px,0) rotate(' + angle + 'deg)';
+      var end = 'translate3d(' + Math.round(x0 + dx) + 'px,' + Math.round(y0 + dy) + 'px,0) rotate(' + angle + 'deg)';
+      frames(streak.el, [[0, 'opacity: 0; transform: ' + start], [96, 'opacity: 0; transform: ' + start],
+        [96.6, 'opacity: 1'], [98.4, 'opacity: 0; transform: ' + end], [100, 'opacity: 0; transform: ' + end]], cycles[i], rnd());
+    }
+    return view;
   }
 
   // MARK: - The day, as the mountains see it (InkSky's fixed day: sunrise 5:45, sunset 17:42)
@@ -377,13 +618,6 @@ var Sky = (function () {
     return c.el.toDataURL();
   }
 
-  function stars(ctx, rnd, n, color, top) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    for (var i = 0; i < n; i++) circle(ctx, rnd() * W, rnd() * H * top, 1.25);
-    ctx.fill();
-  }
-
   /** The mist: long soft streaks of one color. */
   function mist(color) {
     var m = canvas(2600, 260), rnd = random(7);
@@ -500,10 +734,9 @@ var Sky = (function () {
     // Far: the sun by day, the moon and the stars by night (both at dusk); a few stars between the clouds of a cloudy night
     var sx = 1150, sy = sunY(ctx.elev, 150);
     if (kind === CLOUDY && !ctx.snow && n > 0.004) {
-      var gaps = div('wsky-part', far), few = canvas(W, H * 0.62);
+      var gaps = div('wsky-part', far);
       gaps.style.opacity = n * 0.4;
-      stars(few.ctx, random(11), 140, css(0xFFEBF2FF, 0.75), 0.6);
-      gaps.appendChild(few.el);
+      starSky(gaps, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash, ink: false, milky: 0});
     }
     if (kind === CLEAR || kind === PARTLY) {
       var strength = kind === CLEAR ? 1 : 0.85;
@@ -521,10 +754,12 @@ var Sky = (function () {
         move(glow.el, 'opacity: 0.92', 'opacity: 1', 4.5, 0, true, 'opacity: 1');
       }
       if (n > 0.004) {
-        var night = div('wsky-part', far), sky = canvas(W, H * 0.62), rnd = random(11);
+        var night = div('wsky-part', far), sky = canvas(W, H * 0.62);
         night.style.opacity = n;
-        stars(sky.ctx, rnd, 140, css(0xFFEBF2FF, 0.75), 0.6);
+        starSky(night, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash, ink: false,
+          milky: n * n * (1 - ctx.moonWash) * (kind === CLEAR ? 1 : 0.6)});
         var mg = sky.ctx, phase = ctx.moon;
+        if (phase.lit > 0.03) {   // a new moon isn't there to see
         mg.fillStyle = radial(mg, 1150, 150, 340, [[0, css(0x55BED2FF, 0.3 + 0.7 * phase.lit)], [1, css(0x00BED2FF)]]);
         mg.fillRect(1150 - 340, 0, 680, 490);
         mg.fillStyle = css(0xFF1A2438, 0.35);   // the dark side, faintly
@@ -534,11 +769,8 @@ var Sky = (function () {
         moonPath(mg, 1150, 150, 64, phase, ctx.south);
         mg.fillStyle = css(0xFFE8EEFB, kind === CLEAR ? 1 : 0.8);
         mg.fill();
+        }
         night.appendChild(sky.el);
-        var tw = canvas(W, H * 0.62);
-        stars(tw.ctx, rnd, 40, css(0xFFEBF2FF), 0.6);
-        night.appendChild(tw.el);
-        move(tw.el, 'opacity: 0.25', 'opacity: 1', 2.25, 0, true, 'opacity: 0.6');
       }
     }
 
@@ -779,29 +1011,16 @@ var Sky = (function () {
     s.appendChild(base.el);
     var far = depthLayer(s, FAR);
 
-    // Stars: a faint field, and 70 brighter ones twinkling each at its own pace
+    // The night sky over the city: its real stars, the Milky Way, the planets (warmer, as the ink's colors)
     if (l.stars > 0.01) {
-      var starLayer = div('wsky-part', far), field = canvas(W, H * 0.5), fr = random(9);
+      var starLayer = div('wsky-part', far);
       starLayer.style.opacity = l.stars;
-      field.ctx.fillStyle = css(0xFFF0E8D2, 0.32);
-      field.ctx.beginPath();
-      for (i = 0; i < 160; i++) circle(field.ctx, fr() * W, fr() * H * 0.5, 0.5 + fr() * 0.7);
-      field.ctx.fill();
-      starLayer.appendChild(field.el);
-      var rnd = random(5);
-      for (i = 0; i < 70; i++) {
-        var x0 = rnd() * W, y0 = rnd() * H * 0.42, rs = (0.6 + rnd() * 0.9) * 1.4, ph = rnd() * 6, dot = div('wsky-star', starLayer);
-        dot.style.left = (x0 - rs) + 'px';
-        dot.style.top = (y0 - rs) + 'px';
-        dot.style.width = dot.style.height = (rs * 2) + 'px';
-        dot.style.background = css(0xFFF0E8D2);
-        // InkSky's 0.35 + 0.45 * (0.5 + 0.5 * sin(1.3 t + phase)): from 0.35 to 0.8 and back in 4.8 s
-        move(dot, 'opacity: 0.35', 'opacity: 0.8', Math.PI / 1.3, ph / (Math.PI * 2), true, 'opacity: 0.6');
-      }
+      starSky(starLayer, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash, ink: true,
+        milky: l.stars * l.stars * (1 - ctx.moonWash) * (kind === CLEAR ? 1 : kind === PARTLY ? 0.6 : 0)});
     }
 
     // The sun or the moon: a soft glow, the disc lit from the top, a few wavy brush bands across its lower half
-    if (l.sun0 !== 0 && l.sunA > 0.01) {
+    if (l.sun0 !== 0 && l.sunA > 0.01 && !(l.moon && ctx.moon.lit < 0.03)) {   // a new moon isn't there to see
       var a = Math.min(1, l.sunA), r = l.sr, size = r * 6, d = canvas(size, size, l.sx - size / 2, l.sy - size / 2), dx = d.ctx, c = size / 2;
       var glowA = l.moon ? 0.2 * (0.3 + 0.7 * ctx.moon.lit) : 0.16;
       dx.globalAlpha = a;
@@ -977,7 +1196,10 @@ var Sky = (function () {
     var now = Date.now(), lat = parseFloat(o.lat), lon = parseFloat(o.lon), ok = !isNaN(lat) && !isNaN(lon);
     var s = ok ? sun(now, lat, lon) : {elev: null, polar: 'none'};
     var k = kind(o.code), drizzle = o.code >= 51 && o.code <= 57;
-    var ctx = {elev: o.theme === 'auto' ? s.elev : null, moon: moonPhase(now), south: lat < 0,
+    var phase = moonPhase(now), la = ok ? lat : 45, lo = ok ? lon : 0;
+    var ctx = {elev: o.theme === 'auto' ? s.elev : null, moon: phase, south: lat < 0, now: now, lat: la, lon: lo,
+      // How much a bright moon that's up washes the faint stars out
+      moonWash: phase.lit * clamp(Math.sin(moonAltitude(now, la, lo) * RAD) * 2.5, 0, 1),
       snow: o.code >= 71 && o.code <= 77 || o.code === 85 || o.code === 86};
     var tag = (ctx.snow ? 's' : '') + (o.motion === false ? 'still' : '');
     if (o.style === 'ink') {

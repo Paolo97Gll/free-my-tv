@@ -85,6 +85,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #sky .wsky canvas, #ambient .wsky canvas, .wsky-scene img { position: absolute; opacity: 1; -webkit-transition: none; transition: none; }
 #ambient .wsky { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
 .wsky-star { position: absolute; border-radius: 50%; }
+.wsky-heaven { position: absolute; -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%; }
+.wsky-heaven canvas { left: 0; top: 0; }
 .wsky-disc { position: absolute; border-radius: 50%; overflow: hidden; }
 .wsky-runner { position: absolute; top: 0; width: 80px; height: 560px; overflow: hidden; }
 .wsky-snow { position: absolute; left: -200px; top: 0; width: 2500px; height: 1080px; overflow: hidden; }
