@@ -15,7 +15,7 @@ import translate  # noqa: E402  (the catalogues and the keys the web app uses)
 
 GENERIC = {'tmdbKey': '', 'tmdbRegion': '', 'latitude': '', 'longitude': '', 'city': '', 'language': 'auto',
            'currency': '', 'temperature': 'auto', 'theme': 'auto', 'showCrypto': True, 'hideAnimation': False, 'hideApps': [],
-           'shelfApps': [], 'drawerFirst': False, 'openPicksIn': 'apps', 'clockFormat': 'auto', 'background': 'ink'}
+           'shelfApps': [], 'drawerFirst': False, 'openPicksIn': 'apps', 'clockFormat': 'auto', 'background': 'ink', 'skyMotion': True}
 
 
 def config_from_args(args):
@@ -63,6 +63,7 @@ def read_config(path):
         'theme': values.get('theme', 'auto') or 'auto',
         # Behind the home screen: ink (mountains), sky (the weather sky) or picks (the focused pick's photo).
         'background': values.get('background', '').strip().lower() if values.get('background', '').strip().lower() in ('sky', 'picks') else 'ink',
+        'skyMotion': values.get('sky_motion', 'true').strip().lower() != 'false',
         'showCrypto': values.get('show_crypto', 'true').lower() != 'false',
         'hideAnimation': values.get('hide_animation', 'false').lower() == 'true',
         'hideApps': [s.strip() for s in values.get('hide_apps', '').split(',') if s.strip()],

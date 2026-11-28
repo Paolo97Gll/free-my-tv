@@ -81,7 +81,13 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .wsky-on #sky .veil, .wsky-on.night #sky .veil { background: transparent; }
 .wsky-scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; }
 .wsky-scene.on { opacity: 1; }
-#sky .wsky canvas, .wsky-scene img { position: absolute; opacity: 1; -webkit-transition: none; transition: none; }
+/* As specific as #sky canvas (the picks' photo, hidden until it's drawn), which would hide the sky's canvases too. */
+#sky .wsky canvas, #ambient .wsky canvas, .wsky-scene img { position: absolute; opacity: 1; -webkit-transition: none; transition: none; }
+#ambient .wsky { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+.wsky-star { position: absolute; border-radius: 50%; }
+.wsky-disc { position: absolute; border-radius: 50%; overflow: hidden; }
+.wsky-runner { position: absolute; top: 0; width: 80px; height: 560px; overflow: hidden; }
+.wsky-snow { position: absolute; left: -200px; top: 0; width: 2500px; height: 1080px; overflow: hidden; }
 .wsky-depth { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; -webkit-transition: -webkit-transform 1.2s ease-out; transition: transform 1.2s ease-out; }
 .wsky-part { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
 .wsky-scene .wsky-cloud, .wsky-scene .wsky-mist { left: 0; top: 0; }
@@ -599,6 +605,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #ambient .side { position: absolute; right: 108px; top: 250px; width: 660px; text-align: right; color: #F5F5F7; }
 #ambient .temp { font-size: 118px; font-weight: 200; line-height: 1; -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
 #ambient .cond { margin-top: 8px; font-size: 30px; font-weight: 500; color: rgba(245, 245, 247, 0.6); }
+/* The clock over the live background (Screensaver > Mountains or Weather sky): dark text on a day sky. */
+.skysaver #ambient .clock, .skysaver #ambient .side { color: #1D1D1F; }
+.skysaver #ambient .date, .skysaver #ambient .cond { color: rgba(29, 29, 31, 0.6); }
+.skysaver.night #ambient .clock, .skysaver.night #ambient .side { color: #F5F5F7; }
+.skysaver.night #ambient .date, .skysaver.night #ambient .cond { color: rgba(245, 245, 247, 0.6); }
 
 /* MARK: - Screensaver: the picks' photos, slowly moving, and a clock */
 

@@ -74,10 +74,15 @@ var Prefs = (function () {
       var v = pick('background', CONFIG.background || 'ink');
       return v === 'sky' || v === 'picks' ? v : 'ink';
     },
+    /** The live backgrounds move (clouds, rain, snow, stars); false keeps them still (Home Settings > Motion). */
+    skyMotion: function () { return pick('skyMotion', CONFIG.skyMotion !== false) !== false; },
     /** OK on the screensaver opens the title it shows, in its app; any other key only closes it (off by default). */
     saverWatch: function () { return pick('saverWatch', false) === true; },
-    /** What the screensaver shows: 'photos' (the picks' photos, as it always has) or 'clock' (a clock and the weather). */
-    saver: function () { return pick('saver', 'photos') === 'clock' ? 'clock' : 'photos'; },
+    /**
+     * What the screensaver shows: 'sky' (the live background, mountains or the weather sky, with a clock and the
+     * weather), 'photos' (the picks' photos) or 'clock' (a clock and the weather on black).
+     */
+    saver: function () { var v = pick('saver', 'sky'); return v === 'clock' || v === 'photos' ? v : 'sky'; },
     /** Dimming over the picture, for a dark room: 'off', 'low', 'medium', 'high' or 'auto' (medium at night). */
     dim: function () { return pick('dim', 'off'); },
     /** The weather card's forecast: 'hours' (the next 6 hours) or 'days' (the next 5 days). */

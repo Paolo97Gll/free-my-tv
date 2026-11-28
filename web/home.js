@@ -901,6 +901,8 @@
         step: function (d) { cycle('theme', ['auto', 'light', 'dark'], theme, d); checkNight(); }},
       {label: tr('Background'), value: {ink: tr('Mountains'), sky: tr('Weather sky')}[Prefs.background()] || tr('Picks'),
         step: function (d) { cycle('background', ['ink', 'sky', 'picks'], Prefs.background(), d); checkNight(); }},
+      {label: tr('Motion'), toggle: Prefs.skyMotion(), dim: Prefs.background() === 'picks',
+        step: function () { Prefs.set('skyMotion', !Prefs.skyMotion()); checkNight(); }},
       {label: tr('Clock'), value: clock === '24' ? tr('24 hours') : clock === '12' ? tr('12 hours') : auto,
         step: function (d) {
           cycle('clockFormat', ['auto', '24', '12'], clock, d);
@@ -910,8 +912,9 @@
         }},
       {label: tr('Dim'), value: dimName(),
         step: function (d) { cycle('dim', ['off', 'low', 'medium', 'high', 'auto'], Prefs.dim(), d); applyDim(); }},
-      {label: tr('Screensaver'), value: saverMode() === 'clock' ? tr('Clock') : tr('Photos'),
-        step: function (d) { cycle('saver', ['photos', 'clock'], saverMode(), d); }},
+      {label: tr('Screensaver'), value: saverMode() === 'clock' ? tr('Clock') : saverMode() === 'photos' ? tr('Photos')
+        : Prefs.background() === 'sky' ? tr('Weather sky') : tr('Mountains'),
+        step: function (d) { cycle('saver', ['sky', 'photos', 'clock'], saverMode(), d); }},
       {label: tr('Picks per tab'), value: String(I18N.digits(Prefs.cards())),
         step: function (d) { Prefs.set('cards', 3 + (Prefs.cards() - 3 + (d || 1) + 4) % 4); renderCards(); }},
       {label: tr('Cartoons and anime'), toggle: !Prefs.hideAnimation(),
@@ -1744,11 +1747,14 @@
   function checkNight() {
     // The mountains and the weather sky (sky.js) follow the sun over the city and the weather; their own light says
     // when the text turns light (dusk, night, rain, storms). The Light and Dark themes hold them at day or at night.
-    var bg = Prefs.background(), live = bg !== 'picks', theme = Prefs.theme();
+    // The screensaver can show it too (Screensaver > Mountains): the scene moves there, mountains if the home has none.
+    var bg = Prefs.background(), skySaver = ambientOn && saverMode() === 'sky', live = bg !== 'picks' || skySaver, theme = Prefs.theme();
     setClass(body, 'wsky-on', live);
+    setClass(body, 'skysaver', skySaver);
     if (live) {
-      Sky.show(document.querySelector('#sky .wsky'), {style: bg, code: Data.weather ? Data.weather.code : null,
-        lat: Prefs.latitude(), lon: Prefs.longitude(), theme: theme});
+      Sky.show(document.querySelector(skySaver ? '#ambient .wsky' : '#sky .wsky'), {style: bg === 'sky' ? 'sky' : 'ink',
+        code: Data.weather ? Data.weather.code : null, lat: Prefs.latitude(), lon: Prefs.longitude(), theme: theme,
+        motion: Prefs.skyMotion()});
     } else {
       Sky.hide();
     }
@@ -1849,6 +1855,7 @@
     if (ambientOn) return;
     var a = $('ambient');
     a.innerHTML = '';
+    if (saverMode() === 'sky') el('div', 'wsky', a);   // the live background, under the clock
     var shift = el('div', 'shift', a);
     el('div', 'clock', shift);
     el('div', 'date', shift);
@@ -1857,6 +1864,7 @@
     el('div', 'cond', side);
     ambientOn = true;
     setClass(a, 'on', true);
+    checkNight();
     ambientTimer = setInterval(tickAmbient, 30000);
     tickAmbient();
   }
@@ -1879,6 +1887,7 @@
     ambientOn = false;
     clearInterval(ambientTimer);
     setClass($('ambient'), 'on', false);
+    if (body.className.indexOf('skysaver') >= 0) checkNight();   // the scene back home
   }
 
   function poke(ok) {
@@ -2018,7 +2027,7 @@
   I18N.setClock(Prefs.clockFormat());
   checkNight();   // now, from the last forecast: not after the TV lists its apps, with the day look until then
   // LG's screensaver waits only when ours will show: not under a sheet (ours waits there), and not without photos.
-  TV.holdScreenSaver(function () { return !sheetOpen() && (saverMode() === 'clock' || saverPhotos().length > 0); });
+  TV.holdScreenSaver(function () { return !sheetOpen() && (saverMode() !== 'photos' || saverPhotos().length > 0); });
   fit();
   renderTop();
   applyDim();
@@ -2036,7 +2045,7 @@
     // Only on screen: behind another app nobody presses our keys, so idleAt grows old and the screensaver would start
     // there, turning photos every 12 s for nothing while Netflix or YouTube plays.
     if (!document.hidden && !saverOn && !ambientOn && !sheetOpen() && Date.now() - idleAt > SAVER_AFTER) {
-      if (saverMode() === 'clock') showAmbient(); else showSaver();
+      if (saverMode() === 'photos') showSaver(); else showAmbient();
     }
     if (saverOn) tickSaverClock($('saver').querySelector('.clock'));
     if (ambientOn) tickAmbient();
