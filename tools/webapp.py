@@ -61,8 +61,8 @@ def read_config(path):
         'currency': values.get('currency', 'USD') or 'USD',
         'temperature': values.get('temperature', 'auto') or 'auto',
         'theme': values.get('theme', 'auto') or 'auto',
-        # Behind the home screen: ink (mountains), sky (the weather sky) or picks (the focused pick's photo).
-        'background': values.get('background', '').strip().lower() if values.get('background', '').strip().lower() in ('sky', 'picks') else 'ink',
+        # Behind the home screen: ink (the mountains) or picks (the focused pick's photo).
+        'background': 'picks' if values.get('background', '').strip().lower() == 'picks' else 'ink',
         'skyMotion': values.get('sky_motion', 'true').strip().lower() != 'false',
         'skySeasons': values.get('sky_seasons', 'true').strip().lower() != 'false',
         'showCrypto': values.get('show_crypto', 'true').lower() != 'false',

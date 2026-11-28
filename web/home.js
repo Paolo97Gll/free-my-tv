@@ -453,7 +453,7 @@
     focusRows($('citypick'), st.city, st.zone === Z.CITY);
     focusRows($('keypick'), st.key, st.zone === Z.KEY);
     setClass(body, 'drawer-open', st.zone === Z.DRAWER);
-    // The weather sky's depths follow the focus along the shelf, a little (the near ones the most).
+    // The mountains' depths follow the focus along the shelf, a little (the near ones the most).
     if (shelf.length > 1) Sky.parallax((rtl ? -1 : 1) * (st.shelf / (shelf.length - 1) * 2 - 1));
     followSoon();
   }
@@ -899,8 +899,8 @@
         step: function (d) { cycle('temperature', ['auto', 'C', 'F'], unit, d); renderPanels(); }},
       {label: tr('Theme'), value: theme === 'light' ? tr('Light') : theme === 'dark' ? tr('Dark') : auto,
         step: function (d) { cycle('theme', ['auto', 'light', 'dark'], theme, d); checkNight(); }},
-      {label: tr('Background'), value: {ink: tr('Mountains'), sky: tr('Weather sky')}[Prefs.background()] || tr('Picks'),
-        step: function (d) { cycle('background', ['ink', 'sky', 'picks'], Prefs.background(), d); checkNight(); }},
+      {label: tr('Background'), value: Prefs.background() === 'ink' ? tr('Mountains') : tr('Picks'),
+        step: function (d) { cycle('background', ['ink', 'picks'], Prefs.background(), d); checkNight(); }},
       {label: tr('Motion'), toggle: Prefs.skyMotion(), dim: Prefs.background() === 'picks',
         step: function () { Prefs.set('skyMotion', !Prefs.skyMotion()); checkNight(); }},
       {label: tr('Seasons'), toggle: Prefs.skySeasons(), dim: Prefs.background() === 'picks',
@@ -915,7 +915,7 @@
       {label: tr('Dim'), value: dimName(),
         step: function (d) { cycle('dim', ['off', 'low', 'medium', 'high', 'auto'], Prefs.dim(), d); applyDim(); }},
       {label: tr('Screensaver'), value: saverMode() === 'clock' ? tr('Clock') : saverMode() === 'photos' ? tr('Photos')
-        : Prefs.background() === 'sky' ? tr('Weather sky') : tr('Mountains'),
+        : tr('Mountains'),
         step: function (d) { cycle('saver', ['sky', 'photos', 'clock'], saverMode(), d); }},
       {label: tr('Picks per tab'), value: String(I18N.digits(Prefs.cards())),
         step: function (d) { Prefs.set('cards', 3 + (Prefs.cards() - 3 + (d || 1) + 4) % 4); renderCards(); }},
@@ -1747,14 +1747,14 @@
   var lastNight = null;
 
   function checkNight() {
-    // The mountains and the weather sky (sky.js) follow the sun over the city and the weather; their own light says
+    // The mountains (sky.js) follow the sun over the city and the weather; their own light says
     // when the text turns light (dusk, night, rain, storms). The Light and Dark themes hold them at day or at night.
-    // The screensaver can show it too (Screensaver > Mountains): the scene moves there, mountains if the home has none.
+    // The screensaver can show them too (Screensaver > Mountains): the scene moves there, even when the home shows picks.
     var bg = Prefs.background(), skySaver = ambientOn && saverMode() === 'sky', live = bg !== 'picks' || skySaver, theme = Prefs.theme();
     setClass(body, 'wsky-on', live);
     setClass(body, 'skysaver', skySaver);
     if (live) {
-      Sky.show(document.querySelector(skySaver ? '#ambient .wsky' : '#sky .wsky'), {style: bg === 'sky' ? 'sky' : 'ink',
+      Sky.show(document.querySelector(skySaver ? '#ambient .wsky' : '#sky .wsky'), {
         code: Data.weather ? Data.weather.code : null, lat: Prefs.latitude(), lon: Prefs.longitude(), theme: theme,
         motion: Prefs.skyMotion(), seasons: Prefs.skySeasons(), temp: Data.weather ? Data.weather.temp : null});
     } else {

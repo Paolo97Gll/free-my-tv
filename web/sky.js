@@ -1,28 +1,25 @@
 /*
- * The live backgrounds behind the home screen (Home Settings > Background), drawn from the weather outside and the sky
- * over the city:
- *  - Mountains ("ink"): a cream sky over layered ridges of mountains with fine contour lines, fading into mist, whose
- *    colors follow the day (dawn, sunrise, a misty morning, noon, golden hour, the sun setting behind the peaks, dusk,
- *    the moon) and are tinted by the weather: soft cloud washes, raindrops on the glass, lightning, haze.
- *  - Weather sky ("sky"): clear, partly cloudy, cloudy, rain, thunderstorm or fog, with drifting clouds, falling rain,
- *    lightning, twinkling stars and mist moving between hills.
- * Both follow the real sky: the sun's height for the city's latitude and the date (low in winter, high in summer), the
- * day's real sunrise and sunset, a twilight as long as it is there, and the moon in its phase. Day turns into night
- * continuously. The layers at three depths shift a little as the focus moves along the shelf.
+ * The live background behind the home screen (Home Settings > Background > Mountains): layered ridges of mountains
+ * with fine contour lines fading into the haze, under the sky that is really over the city now.
+ *  - The sky follows the sun's real height for the city's latitude and the date: a deep blue overhead fading to a pale
+ *    horizon by day, the sun white high up and orange near the horizon, the low glow of sunrise and sunset, the
+ *    twilights, the night with the real stars turning about the pole, the Milky Way, the planets, and the moon in its
+ *    phase whenever it is up. Low in winter, high in summer; day turns into night continuously.
+ *  - The weather covers it: clouds lit by the sky's light, rain and drops running down the glass, lightning, snow on
+ *    the peaks and in the air, fog in the valleys.
+ *  - The seasons blend through the year: colors, cherry petals, fireflies, falling leaves, frost on the glass.
+ * The layers at three depths shift a little as the focus moves along the shelf.
  *
- * Their look follows Weatherglass TV's InkSky and WeatherSky (Android): colors, cloud and ridge shapes, the day's
- * keyframes and the timings. Copyright (c) 2026 Faizal Djulianto (Weatherglass TV modifications), MIT; drawn again
- * here for the web.
+ * The ridges, the clouds' washes, the drops on the glass and the lightning follow Weatherglass TV's InkSky (Android).
+ * Copyright (c) 2026 Faizal Djulianto (Weatherglass TV modifications), MIT; drawn again here for the web.
  *
- * How: a scene is drawn once into canvases (the gradient, the sun or the moon, the stars, clouds, ridges, a tile of
- * rain, the drops on the glass), then moved only by CSS animations of transform and opacity, which the TV's compositor
- * runs without the page drawing a frame. Every animation is set from the wall clock, so two scenes built minutes apart
- * have their clouds in the same place. As time goes by, the next scene (every few minutes of sky) fades in over the
- * last for as long as the step lasts, so the sky is always on its way to the next one: the change never shows as a
- * step. A new weather fades in over a few seconds. TVs that need it lighter (`lite` and `flat` in tv.js) get the same
- * scenes standing still, at half size.
- * The weather code is Open-Meteo's (WMO), from the forecast data.js already fetches; the sun and the moon are worked
- * out here: no other request. Plain ES5, as the rest of web/.
+ * How: a scene is drawn once into canvases, then moved only by CSS animations of transform and opacity, which the TV's
+ * compositor runs without the page drawing a frame. Every animation is set from the wall clock, so two scenes built
+ * minutes apart have their clouds in the same place. As the sun climbs or sinks, the next scene (half a degree on)
+ * fades in over the last for as long as the step really takes, so the sky never stands still. A new weather fades in
+ * over a few seconds. TVs that need it lighter (`lite` and `flat` in tv.js) get the same scenes standing still, at
+ * half size. The weather code is Open-Meteo's (WMO), from the forecast data.js already fetches; the sun, the moon,
+ * the stars and the planets are worked out here: no other request. Plain ES5, as the rest of web/.
  */
 var Sky = (function () {
   'use strict';
@@ -106,18 +103,6 @@ var Sky = (function () {
   function circle(ctx, x, y, r) {
     ctx.moveTo(x + r, y);
     ctx.arc(x, y, r, 0, Math.PI * 2, false);
-  }
-
-  function roundRect(ctx, l, t, r, b, rad) {
-    ctx.moveTo(l + rad, t);
-    ctx.lineTo(r - rad, t);
-    ctx.arc(r - rad, t + rad, rad, -Math.PI / 2, 0, false);
-    ctx.lineTo(r, b - rad);
-    ctx.arc(r - rad, b - rad, rad, 0, Math.PI / 2, false);
-    ctx.lineTo(l + rad, b);
-    ctx.arc(l + rad, b - rad, rad, Math.PI / 2, Math.PI, false);
-    ctx.lineTo(l, t + rad);
-    ctx.arc(l + rad, t + rad, rad, Math.PI, Math.PI * 1.5, false);
   }
 
   function linear(ctx, y0, y1, stops) {
@@ -334,7 +319,7 @@ var Sky = (function () {
 
   /**
    * The night sky in `parent` for a scene: `o` {now, lat, lon, moonWash (0..1: how much a bright moon up there washes
-   * out), ink (warmer, softer colors for the mountains), milky (0..1)}.
+   * out), milky (0..1)}.
    */
   function starSky(parent, o) {
     var north = o.lat >= 0, pole = Math.abs(o.lat);
@@ -362,7 +347,7 @@ var Sky = (function () {
       // Clouds of light of all sizes scattered about the plane (thicker near it), brightest toward Sagittarius and in
       // Cygnus, with darker lanes where none fall: drawn small and soft, the way it looks to the eye. At full size: its
       // faint gradients, scaled up, would show their dithering as a grid.
-      var mw = canvas(2 * R, 2 * R, 0, 0, 1), mx = mw.ctx, tone = o.ink ? 0xFFF3EAD6 : 0xFFDCE4FF, mr = random(21);
+      var mw = canvas(2 * R, 2 * R, 0, 0, 1), mx = mw.ctx, tone = 0xFFDCE4FF, mr = random(21);
       for (var n2 = 0; n2 < 900; n2++) {
         var l = mr() * 360, dl = Math.min(l, 360 - l);
         var glow = 0.3 + 0.7 * Math.exp(-dl * dl / 2500) + 0.35 * Math.exp(-(l - 78) * (l - 78) / 150);
@@ -387,7 +372,6 @@ var Sky = (function () {
       // Size and brightness from the magnitude: never under a pixel and a half, so the faint ones still show on a TV
       var color = starColor(list[i + 3] / 100), r = clamp(2.4 - 0.3 * mag, 0.8, 3.2);
       var a = clamp(0.5 + (limit - mag) / 3, 0.35, 1);
-      if (o.ink) color = blend(color, 0xFFF0E8D2, 0.45);
       if (mag < 1.6) twinkle.push([q2[0], q2[1], r, color, i]);
       if (mag < 2.2) {
         sx.fillStyle = radial(sx, q2[0], q2[1], r * 4.5, [[0, css(color, 0.22 * a)], [1, css(color, 0)]]);
@@ -417,7 +401,7 @@ var Sky = (function () {
       if (pp[2] > limit) continue;
       var q3 = place(pp[0], pp[1]);
       if (q3[2] > R) continue;
-      var pr = clamp(2.2 - 0.3 * pp[2], 1.4, 3.6), pc = o.ink ? blend(pp[3], 0xFFF0E8D2, 0.3) : pp[3];
+      var pr = clamp(2.2 - 0.3 * pp[2], 1.4, 3.6), pc = pp[3];
       sx.fillStyle = radial(sx, q3[0], q3[1], pr * 5, [[0, css(pc, 0.3)], [1, css(pc, 0)]]);
       sx.fillRect(q3[0] - pr * 5, q3[1] - pr * 5, pr * 10, pr * 10);
       sx.fillStyle = css(pc);
@@ -441,7 +425,7 @@ var Sky = (function () {
       var streak = canvas(260, 6), sk = streak.ctx, x0 = 300 + rnd() * 1300, y0 = 40 + rnd() * 300, angle = 18 + rnd() * 30;
       var grad = sk.createLinearGradient(0, 0, 260, 0);
       grad.addColorStop(0, css(0x00FFFFFF));
-      grad.addColorStop(1, css(o.ink ? 0xFFFFF6E6 : 0xFFF4F7FF));
+      grad.addColorStop(1, css(0xFFF4F7FF));
       sk.fillStyle = grad;
       sk.beginPath();
       sk.moveTo(0, 3);
@@ -460,163 +444,69 @@ var Sky = (function () {
     return view;
   }
 
-  // MARK: - The day, as the mountains see it (InkSky's fixed day: sunrise 5:45, sunset 17:42)
+  // MARK: - The sky, from the sun's height
 
-  var SUNRISE = 5.75, SUNSET = 17.7;
-  var HOURS = [0, 4.2, 5.1, 5.75, 7.5, 12, 15.3, 16.9, 17.7, 18.4, 19.3, 24];
-  // Sky top, sky bottom, far ridges, near ridges, sun top, sun bottom (0: no sun or moon).
-  var COLORS = [
-    [0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14, 0xFFF6ECD4, 0xFFC8BB9B],
-    [0xFF111B2F, 0xFF29324E, 0xFF39455E, 0xFF09101A, 0xFFF6ECD4, 0xFFC8BB9B],
-    [0xFF2C3557, 0xFF8A7389, 0xFF55566E, 0xFF141826, 0, 0],
-    [0xFFE5B6A3, 0xFFF6DBBF, 0xFFA9AEBF, 0xFF2B3447, 0xFFF4683E, 0xFFF8C9A0],
-    [0xFFC9DCE6, 0xFFF1EEE4, 0xFFB3C8D6, 0xFF264059, 0xFFF57048, 0xFFFBD9B4],
-    [0xFFFCF4D9, 0xFFFAF1DC, 0xFFC3D2D6, 0xFF17293A, 0xFFE5303C, 0xFFF08A6E],
-    [0xFFF7EFDC, 0xFFF1E5CB, 0xFFC9D5D9, 0xFF1E3443, 0xFFF0444A, 0xFFF6CDB8],
-    [0xFFF2D6A4, 0xFFF8E5BE, 0xFFCDB89F, 0xFF3A3038, 0xFFF2803A, 0xFFF9D49A],
-    [0xFFDC8A6E, 0xFFF5BE8B, 0xFFB38B87, 0xFF2B2033, 0xFFE2412E, 0xFFF29A6A],
-    [0xFF29314F, 0xFF86697A, 0xFF4C4C66, 0xFF111522, 0, 0],
-    [0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14, 0xFFF6ECD4, 0xFFC8BB9B],
-    [0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14, 0xFFF6ECD4, 0xFFC8BB9B]];
-  // Moon (1) or sun (0), its strength, x, y, radius, night (0..1), morning mist (1 = usual).
-  var VALUES = [
-    [1, 1.0, 1250, 210, 80, 1, 1], [1, 0.7, 1300, 300, 80, 1, 1], [0, 0, 1480, 600, 110, 0.8, 1],
-    [0, 1, 1480, 560, 112, 0.15, 1], [0, 1, 1420, 390, 100, 0, 1.5], [0, 1, 1200, 130, 72, 0, 0.35],
-    [0, 1, 1260, 270, 94, 0, 1], [0, 1, 1380, 440, 104, 0, 1], [0, 1, 1460, 585, 114, 0.25, 1],
-    [0, 0, 1460, 640, 114, 0.8, 1], [1, 1, 1250, 230, 80, 1, 1], [1, 1, 1250, 210, 80, 1, 1]];
-  // Each weather by day and by night: sky top, sky bottom, far ridges, near ridges; how much it overrides the hour.
-  var INK_DAY = [[0xFFF7EFDC, 0xFFF1E5CB, 0xFFC9D5D9, 0xFF1E3443], [0xFFF4ECDC, 0xFFEFE5D0, 0xFFC6D2D7, 0xFF22384A],
-    [0xFFE4E2DC, 0xFFDAD8D1, 0xFFBCC6CA, 0xFF2A3A46], [0xFFC9CFD2, 0xFFDADDDC, 0xFFB0BBC1, 0xFF22323E],
-    [0xFF46515C, 0xFF6A747B, 0xFF5C6973, 0xFF0F1922], [0xFFEFECE5, 0xFFF3F1EB, 0xFFDDE2E4, 0xFF62717C]];
-  var INK_NIGHT = [[0xFF0E1828, 0xFF213048, 0xFF34465C, 0xFF060C14], [0xFF0F192A, 0xFF22314A, 0xFF33455B, 0xFF070D16],
-    [0xFF1A2230, 0xFF283141, 0xFF354153, 0xFF0A1018], [0xFF151D29, 0xFF232C3A, 0xFF2F3B4B, 0xFF070C12],
-    [0xFF0B1018, 0xFF171E29, 0xFF242E3B, 0xFF04070B], [0xFF262E3B, 0xFF343D4B, 0xFF404B5C, 0xFF151C26]];
-  var DAY_SUN = [1, 0.95, 0.3, 0, 0, 0.45], NIGHT_SUN = [1, 0.9, 0.25, 0, 0, 0.35];
-  var INK_CLOUDS = [0, 4, 7, 6, 7, 0], TINT = [0, 0.15, 0.6, 0.75, 0.85, 0.7];
+  /*
+   * The sky as it looks for the sun's real height above the horizon (degrees): a deep blue overhead fading to a pale
+   * horizon by day; near sunrise and sunset, orange only in a low band over the horizon; then the twilights (the pink
+   * belt over a blue horizon, nautical blues, the last of the light) and the night. Each keyframe: the zenith, the sky
+   * halfway down, the horizon, the far and the near ridges (the far ones melting into the horizon's haze), the sun.
+   */
+  var ELEV = [-18, -12, -8, -4, -1, 1, 4, 10, 25, 60];
+  var SKY = [
+    [0xFF05080F, 0xFF0A1020, 0xFF121B2E, 0xFF1A2333, 0xFF07090E, 0],
+    [0xFF081022, 0xFF13203A, 0xFF22304C, 0xFF232F45, 0xFF090D15, 0],
+    [0xFF0F1D3C, 0xFF243A62, 0xFF4A5778, 0xFF333F59, 0xFF0E131D, 0],
+    [0xFF22396A, 0xFF5A6E9A, 0xFFC29690, 0xFF4A5470, 0xFF161B26, 0],
+    [0xFF2E4C86, 0xFF7C90B8, 0xFFEDA678, 0xFF5A617C, 0xFF1C222C, 0xFFFF9A5A],
+    [0xFF3A62A0, 0xFF9AB0CF, 0xFFF4C28E, 0xFF6C7890, 0xFF232B35, 0xFFFFB46A],
+    [0xFF3F6CB0, 0xFFA6BFDC, 0xFFEAD9C0, 0xFF7B8BA2, 0xFF28333D, 0xFFFFD49A],
+    [0xFF3A6FBF, 0xFF9CC0E6, 0xFFDCE7EF, 0xFF8C9FB5, 0xFF2B3942, 0xFFFFF1D6],
+    [0xFF2F68BE, 0xFF7FAEE3, 0xFFCFE2F2, 0xFF91A7BE, 0xFF2A3840, 0xFFFFFBF0],
+    [0xFF2560B8, 0xFF6FA3DF, 0xFFC6DDF1, 0xFF93AAC1, 0xFF28363E, 0xFFFFFFFA]];
+  // Each weather by day and by night: zenith, horizon, far and near ridges; how much it covers the clear sky's colors;
+  // how much of the sun (or the moon) shows through it.
+  var WEATHER_DAY = [[0, 0, 0, 0], [0xFF4A78B8, 0xFFD4E2EE, 0xFF8FA3B6, 0xFF2E3C46],
+    [0xFF9AA4AF, 0xFFC9CED3, 0xFF8E98A3, 0xFF3A434C], [0xFF78828D, 0xFFA9B1B9, 0xFF7A8590, 0xFF2E363E],
+    [0xFF3C434C, 0xFF5F6770, 0xFF4E5761, 0xFF1A1F25], [0xFFC4C9CE, 0xFFDCDFE2, 0xFFC9CED3, 0xFF6A737C]];
+  var WEATHER_NIGHT = [[0, 0, 0, 0], [0xFF0B1222, 0xFF1A2438, 0xFF222D40, 0xFF080B11],
+    [0xFF161B23, 0xFF232A34, 0xFF2A313B, 0xFF0C0F14], [0xFF12161D, 0xFF1E242C, 0xFF262D36, 0xFF0A0D11],
+    [0xFF0A0C10, 0xFF161A20, 0xFF1E232A, 0xFF06080A], [0xFF20252D, 0xFF2E343D, 0xFF373E48, 0xFF141920]];
+  var TINT = [0, 0.15, 0.7, 0.8, 0.88, 0.75], SHOWS = [1, 0.95, 0.25, 0, 0, 0.45], CLOUDS = [0, 4, 7, 6, 7, 0];
+  var CLOUD_TONE = [0xFFFFFFFF, 0xFFF7F9FB, 0xFFD5D9DE, 0xFFA4ACB4, 0xFF5C646E, 0xFFE2E5E8];
 
-  /** The clear sky at an hour of the fixed day, eased between its keyframes. */
-  function hourLook(hour) {
-    hour = (hour % 24 + 24) % 24;
-    var i = 0;
-    while (HOURS[i + 1] <= hour) i++;
-    var t = (hour - HOURS[i]) / (HOURS[i + 1] - HOURS[i]), e = t * t * (3 - 2 * t);
-    var a = COLORS[i], b = COLORS[i + 1], va = VALUES[i], vb = VALUES[i + 1], l = {};
-    l.sky0 = blend(a[0], b[0], e);
-    l.sky1 = blend(a[1], b[1], e);
-    l.far = blend(a[2], b[2], e);
-    l.near = blend(a[3], b[3], e);
-    var sunA = a[4] !== 0, sunB = b[4] !== 0, same = va[0] === vb[0], useA = sunA && sunB ? e < 0.5 : sunA;
-    l.sun0 = sunA && sunB && same ? blend(a[4], b[4], e) : useA ? a[4] : b[4];
-    l.sun1 = sunA && sunB && same ? blend(a[5], b[5], e) : useA ? a[5] : b[5];
-    l.moon = (useA ? va[0] : vb[0]) > 0.5;
-    l.sunA = sunA && sunB && !same ? Math.abs(1 - 2 * e) * (e < 0.5 ? va[1] : vb[1]) : va[1] + (vb[1] - va[1]) * e;
-    l.sx = va[2] + (vb[2] - va[2]) * e;
-    l.sy = va[3] + (vb[3] - va[3]) * e;
-    l.sr = va[4] + (vb[4] - va[4]) * e;
-    l.night = va[5] + (vb[5] - va[5]) * e;
-    l.mist = va[6] + (vb[6] - va[6]) * e;
-    return l;
+  /** The clear sky for the sun's height, eased between the keyframes. */
+  function clearSky(elev) {
+    var e = clamp(elev, ELEV[0], ELEV[ELEV.length - 1]), i = 0;
+    while (i < ELEV.length - 2 && ELEV[i + 1] <= e) i++;
+    var t = smooth((e - ELEV[i]) / (ELEV[i + 1] - ELEV[i])), a = SKY[i], b = SKY[i + 1], out = [];
+    for (var j = 0; j < 5; j++) out.push(blend(a[j], b[j], t));
+    out.push(a[5] && b[5] ? blend(a[5], b[5], t) : a[5] || b[5]);
+    return out;
   }
 
-  /** The look for a weather at an hour: the hour's sky, tinted toward that weather. */
-  function inkLook(kind, hour) {
-    var l = hourLook(hour), n = l.night, s = TINT[kind], d = INK_DAY[kind], q = INK_NIGHT[kind];
-    l.sky0 = blend(l.sky0, blend(d[0], q[0], n), s);
-    l.sky1 = blend(l.sky1, blend(d[1], q[1], n), s);
-    l.far = blend(l.far, blend(d[2], q[2], n), s);
-    l.near = blend(l.near, blend(d[3], q[3], n), s);
-    if (l.sun0 !== 0 && !l.moon && (kind === CLOUDY || kind === FOG)) {
-      l.sun0 = blend(l.sun0, 0xFFF3E8D0, 0.75);
-      l.sun1 = blend(l.sun1, 0xFFEDE4D2, 0.6);
+  /** The look for a weather with the sun at `elev`: the clear sky's colors, covered by the weather's. */
+  function look(kind, elev) {
+    var c = clearSky(elev), n = smooth((-2 - elev) / 10), s = TINT[kind], d = WEATHER_DAY[kind], q = WEATHER_NIGHT[kind];
+    var l = {zenith: c[0], mid: c[1], horizon: c[2], far: c[3], near: c[4], sun: c[5], night: n, elev: elev};
+    if (s > 0) {
+      l.zenith = blend(l.zenith, blend(d[0], q[0], n), s);
+      l.horizon = blend(l.horizon, blend(d[1], q[1], n), s);
+      l.mid = blend(l.zenith, l.horizon, 0.55);
+      l.far = blend(l.far, blend(d[2], q[2], n), s);
+      l.near = blend(l.near, blend(d[3], q[3], n), s);
     }
-    l.sunA *= n >= 0.5 ? NIGHT_SUN[kind] : DAY_SUN[kind];
-    l.stars = n > 0.6 && kind <= PARTLY ? (n - 0.6) / 0.4 : 0;
-    l.clouds = INK_CLOUDS[kind];
+    l.shows = SHOWS[kind];
+    l.stars = smooth((-6 - elev) / 8) * (kind <= PARTLY ? 1 : kind === CLOUDY ? 0.35 : 0);
+    l.clouds = CLOUDS[kind];
     l.fog = kind === FOG;
-    if (kind > PARTLY) l.mist = 1;
+    // Haze: a misty morning or evening near the horizon, more in grey weather
+    l.mist = (0.55 + 0.6 * smooth((12 - elev) / 14)) * (kind > PARTLY ? 1.4 : 1);
     return l;
   }
 
-  /** The hour on the fixed day for now: today's real sunrise and sunset land on 5:45 and 17:42. */
-  function fixedHour(now, s) {
-    if (s.polar === 'day') return 12;
-    if (s.polar === 'night') return 0;
-    var c;
-    if (now >= s.rise && now <= s.set) c = SUNRISE + (now - s.rise) / (s.set - s.rise) * (SUNSET - SUNRISE);
-    else if (now > s.set) c = SUNSET + (now - s.set) / 3600000;
-    else c = SUNRISE - (s.rise - now) / 3600000;
-    return (c % 24 + 24) % 24;
-  }
-
-  // MARK: - Weather sky (WeatherSky)
-
-  var DAY = [
-    [0xFF2F7FD4, 0xFF6AAEE8, 0xFFE6F0FA], [0xFF4F91D2, 0xFF7FB2E4, 0xFFE4EDF7], [0xFF7D8A9A, 0xFFA3AEBB, 0xFFE4E7EB],
-    [0xFF46546A, 0xFF5F6E84, 0xFFAAB4C1], [0xFF161C27, 0xFF232B39, 0xFF444D5D], [0xFFB8C0C9, 0xFFCDD3D9, 0xFFECEEF0]];
-  var NIGHT = [
-    [0xFF040A18, 0xFF0B1730, 0xFF16274A], [0xFF060D1D, 0xFF0E1A33, 0xFF18284A], [0xFF0F1622, 0xFF18212F, 0xFF232D3D],
-    [0xFF0A1222, 0xFF111C31, 0xFF0A0F1B], [0xFF06090F, 0xFF0D121B, 0xFF141A25], [0xFF161D29, 0xFF222A37, 0xFF2C3442]];
-  var CLOUD_DAY = [0xF2FFFFFF, 0xF2FFFFFF, 0xEBECF0F5, 0xEBAAB4C2, 0xF2404858, 0xCCF0F2F5];
-  var CLOUD_NIGHT = [0x80506080, 0x9E546484, 0xD93A4458, 0xD9343E52, 0xEB1E2430, 0x99465060];
-  // One cloud: height, size, seconds to cross the screen, where it starts (0..1).
-  var SOME = [[50, 1.0, 140, 0.00], [260, 0.7, 200, 0.30], [430, 0.85, 170, 0.62], [620, 0.6, 230, 0.85]];
-  var MANY = [[-40, 1.5, 120, 0.00], [120, 1.25, 160, 0.22], [300, 1.4, 140, 0.48], [470, 1.1, 190, 0.70],
-    [620, 1.3, 170, 0.36], [760, 1.2, 210, 0.88]];
-  // Cloud shapes in a 640 x 240 box: the back and front rows of puffs [x, y, r], then the flat base [y, left, right].
-  var BACK = [[[250, 120, 78], [370, 100, 92], [470, 135, 62]], [[210, 125, 66], [320, 95, 88], [430, 118, 72]],
-    [[300, 110, 74], [410, 125, 60]]];
-  var FRONT = [[[150, 160, 52], [245, 135, 70], [350, 128, 80], [455, 155, 58], [530, 172, 36]],
-    [[130, 168, 42], [215, 145, 62], [310, 130, 74], [410, 150, 62], [500, 170, 40]],
-    [[190, 160, 50], [280, 140, 64], [380, 150, 58], [460, 172, 38]]];
-  var BASE = [[205, 110, 560], [205, 95, 535], [205, 150, 495]];
-  // Fog: three ridges of hills, far to near: base line, height, wave, phase, how much they stand out of the haze.
-  var HILLS = [[600, 70, 0.0030, 1.3, 0.34], [690, 58, 0.0046, 4.1, 0.56], [790, 46, 0.0062, 2.2, 0.8]];
-
-  function puffs(ctx, list, base, left, right, dy) {
-    ctx.beginPath();
-    for (var i = 0; i < list.length; i++) circle(ctx, list[i][0], list[i][1] + dy, list[i][2]);
-    roundRect(ctx, left, base - 46 + dy, right, base + dy, 23);
-  }
-
-  /** One illustrated cloud, opaque: a shaded back row of puffs, a front row lit from the top, a soft shadow between. */
-  function cloudArt(shape, color, skyTop) {
-    var c = canvas(640, 240), ctx = c.ctx;
-    var base = BASE[shape][0], left = BASE[shape][1], right = BASE[shape][2];
-    var light = opaque(color), shade = blend(light, opaque(skyTop), 0.42);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, 640, base);
-    ctx.clip();
-    puffs(ctx, BACK[shape], base - 8, left + 40, right - 40, 0);
-    ctx.fillStyle = linear(ctx, 30, base, [[0, css(blend(light, shade, 0.3))], [1, css(shade)]]);
-    ctx.fill();
-    ctx.save();   // the front row's shadow on the back one: the shape drawn far away, only its blurred shadow lands here
-    ctx.translate(-4000, 0);
-    ctx.shadowColor = css(shade, 0.6);
-    ctx.shadowBlur = 14 * K;
-    ctx.shadowOffsetX = 4000 * K;
-    puffs(ctx, FRONT[shape], base, left, right, -2);
-    ctx.fillStyle = '#000';
-    ctx.fill();
-    ctx.restore();
-    var f = canvas(640, 240), fx = f.ctx;   // the front row on its own, so the light and the shade land only on it
-    puffs(fx, FRONT[shape], base, left, right, 0);
-    fx.fillStyle = linear(fx, 70, base, [[0, css(light)], [0.5, css(light)], [1, css(blend(light, shade, 0.55))]]);
-    fx.fill();
-    fx.globalCompositeOperation = 'source-atop';
-    var hi = blend(light, 0xFFFFFFFF, 0.75), rgb = argb(light), hiA = 0.2 + 0.4 * (rgb[1] + rgb[2] + rgb[3]) / 765;
-    for (var i = 0; i < FRONT[shape].length; i++) {
-      var p = FRONT[shape][i];
-      fx.fillStyle = radial(fx, p[0] - p[2] * 0.25, p[1] - p[2] * 0.4, p[2] * 0.9, [[0, css(hi, hiA)], [1, css(hi, 0)]]);
-      fx.fillRect(0, 0, 640, 240);
-    }
-    fx.fillStyle = linear(fx, base - 60, base, [[0, css(shade, 0)], [1, css(shade, 0.5)]]);
-    fx.fillRect(0, 0, 640, 240);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(f.el, 0, 0);
-    ctx.restore();
-    return c.el.toDataURL();
-  }
+  /** Where the sun (or the moon) stands on the screen for its height: low ones behind the ridges. */
+  function sunY(elev) { return clamp(585 - elev * 6.5, 100, 700); }
 
   /** The mist: long soft streaks of one color. */
   function mist(color) {
@@ -718,147 +608,6 @@ var Sky = (function () {
     }
   }
 
-  /** Where the sun stands: its height in the sky (degrees) as a height on the screen. */
-  function sunY(elev, fallback) { return elev === null ? fallback : clamp(585 - elev * 6.5, 110, 640); }
-
-  function buildWeather(s, kind, n, ctx) {
-    var day = 1 - n, top = [], i;
-    for (i = 0; i < 3; i++) top.push(blend(DAY[kind][i], NIGHT[kind][i], n));
-    // The season's light: cool and clear in winter, fresh in spring, warm and hazy in summer, golden in autumn
-    top[1] = seasonTint(top[1], SEASON_HORIZON, ctx.season, 0.22 * (1 - n));
-    top[2] = seasonTint(top[2], SEASON_HORIZON, ctx.season, 0.42 * (1 - n));
-    var base = canvas(16, H, 0, 0);
-    base.el.style.width = W + 'px';
-    base.ctx.fillStyle = linear(base.ctx, 0, H, [[0, css(top[0])], [0.4 + 0.1 * n, css(top[1])], [1, css(top[2])]]);
-    base.ctx.fillRect(0, 0, 16, H);
-    s.appendChild(base.el);
-    var far = depthLayer(s, FAR), mid = depthLayer(s, MID);
-
-    // Far: the sun by day, the moon and the stars by night (both at dusk); a few stars between the clouds of a cloudy night
-    var sx = 1150, sy = sunY(ctx.elev, 150);
-    if (kind === CLOUDY && !ctx.snow && n > 0.004) {
-      var gaps = div('wsky-part', far);
-      gaps.style.opacity = n * 0.4;
-      starSky(gaps, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash, ink: false, milky: 0});
-    }
-    if (kind === CLEAR || kind === PARTLY) {
-      var strength = kind === CLEAR ? 1 : 0.85;
-      if (day > 0.004) {
-        var holder = div('wsky-part', far), glow = canvas(1040, 1040, sx - 520, sy - 520);
-        holder.style.opacity = day;
-        glow.ctx.fillStyle = radial(glow.ctx, 520, 520, 520,
-            [[0, css(0xF0FFF4D6, strength)], [0.35, css(0x66FFE4B0, strength)], [1, css(0x00FFE4B0)]]);
-        glow.ctx.fillRect(0, 0, 1040, 1040);
-        glow.ctx.beginPath();
-        circle(glow.ctx, 520, 520, 62);
-        glow.ctx.fillStyle = css(0xFFFFF3D6, strength);
-        glow.ctx.fill();
-        holder.appendChild(glow.el);
-        move(glow.el, 'opacity: 0.92', 'opacity: 1', 4.5, 0, true, 'opacity: 1');
-      }
-      if (n > 0.004) {
-        var night = div('wsky-part', far), sky = canvas(W, H * 0.62);
-        night.style.opacity = n;
-        starSky(night, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash, ink: false,
-          milky: n * n * (1 - ctx.moonWash) * (kind === CLEAR ? 1 : 0.6)});
-        var mg = sky.ctx, phase = ctx.moon;
-        if (phase.lit > 0.03) {   // a new moon isn't there to see
-        mg.fillStyle = radial(mg, 1150, 150, 340, [[0, css(0x55BED2FF, 0.3 + 0.7 * phase.lit)], [1, css(0x00BED2FF)]]);
-        mg.fillRect(1150 - 340, 0, 680, 490);
-        mg.fillStyle = css(0xFF1A2438, 0.35);   // the dark side, faintly
-        mg.beginPath();
-        circle(mg, 1150, 150, 64);
-        mg.fill();
-        moonPath(mg, 1150, 150, 64, phase, ctx.south);
-        mg.fillStyle = css(0xFFE8EEFB, kind === CLEAR ? 1 : 0.8);
-        mg.fill();
-        }
-        night.appendChild(sky.el);
-      }
-    }
-
-    // Fog: a soft disc behind the haze, the hills, the mist drifting over them
-    if (kind === FOG) {
-      var disc = canvas(760, 760, sx - 380, sunY(ctx.elev, 210) - 380), dx = disc.ctx;
-      dx.fillStyle = radial(dx, 380, 380, 380, [[0, css(blend(0x99FFF6E6, 0x40C8D2E6, n))], [1, css(0x00FFF6E6)]]);
-      dx.fillRect(0, 0, 760, 760);
-      dx.beginPath();
-      circle(dx, 380, 380, 70);
-      dx.fillStyle = css(blend(0xB3FFFAF0, 0x59D8E0EE, n));
-      dx.fill();
-      far.appendChild(disc.el);
-      var haze = blend(0xFFECEEF0, 0xFF2C3442, n), hill = seasonTint(blend(0xFF7E8C9A, 0xFF0B1018, n), SEASON_NEAR, ctx.season, 0.3 * (1 - n));
-      var streak = mist(blend(0xFFFFFFFF, 0xFF5A6578, n)), depths = [far, mid, depthLayer(s, NEAR)];
-      for (i = 0; i < 3; i++) {
-        var r = HILLS[i], h = canvas(2440, H, -260, 0), hx = h.ctx;
-        hx.translate(260, 0);
-        hx.beginPath();
-        hx.moveTo(-260, H);
-        for (var x = -260; x <= 2180; x += 16) {
-          hx.lineTo(x, r[0] + r[1] * (0.55 * Math.sin(x * r[2] + r[3]) + 0.3 * Math.sin(x * r[2] * 2.3 + r[3] * 1.7)
-              + 0.15 * Math.sin(x * r[2] * 5.1 + r[3] * 0.6)));
-        }
-        hx.lineTo(2180, H);
-        hx.closePath();
-        hx.fillStyle = css(blend(haze, hill, r[4]));
-        hx.fill();
-        hx.fillStyle = linear(hx, r[0] - r[1], r[0] + 120, [[0, css(withAlpha(haze, 0))], [1, css(withAlpha(haze, 0.4))]]);
-        hx.fillRect(-260, r[0] - r[1], 2440, H);
-        depths[i].appendChild(h.el);
-        var m = image(streak, 'wsky-mist', depths[i]);
-        m.style.top = (r[0] - 150 + i * 10) + 'px';
-        m.style.opacity = 0.55 - i * 0.1;
-        move(m, 'transform: translate3d(-560px,0,0)', 'transform: translate3d(-120px,0,0)', (46 + i * 17) / 2, i * 2 / (Math.PI * 2),
-            true, 'transform: translate3d(-340px,0,0)');
-      }
-    }
-
-    // Middle: the clouds crossing the screen
-    if (kind !== CLEAR && kind !== FOG) {
-      var layout = kind === PARTLY ? SOME : MANY, color = blend(CLOUD_DAY[kind], CLOUD_NIGHT[kind], n), shapes = [];
-      for (i = 0; i < 3; i++) shapes.push(cloudArt(i, color, top[0]));
-      for (i = 0; i < layout.length; i++) {
-        var cl = layout[i], width = 640 * cl[1], img = image(shapes[i % 3], 'wsky-cloud', mid);
-        img.style.width = width + 'px';
-        img.style.height = 240 * cl[1] + 'px';
-        img.style.opacity = argb(color)[0] / 255;
-        move(img, 'transform: translate3d(' + -width + 'px,' + cl[0] + 'px,0)', 'transform: translate3d(' + W + 'px,' + cl[0] + 'px,0)',
-            cl[2], cl[3], false, 'transform: translate3d(' + (cl[3] * (W + width) - width) + 'px,' + cl[0] + 'px,0)');
-      }
-    }
-
-    var near = depthLayer(s, NEAR);
-    if (kind === STORM) lightning(s, near, mid);
-    if (ctx.snow) snow(near, n);
-    seasonThings(s, near, ctx, n, !ctx.snow && kind !== RAIN && kind !== STORM && kind !== FOG);
-    if (kind === RAIN || kind === STORM) {
-      var heavy = kind === STORM;
-      rain(near, heavy, [css(blend(0x73EBF2FF, 0x4DCDDCFA, n)), css(blend(0xB3EBF2FF, 0x8CCDDCFA, n))], [2, 3], 9.1,
-          [Math.round(28 * (heavy ? 1 : 0.65)), Math.round(12 * (heavy ? 1 : 0.65))]);
-    }
-
-    // Wash: lighter at the bottom by day, darker at the top and bottom at night and in the rain
-    var wash = canvas(16, H, 0, 0), wx = wash.ctx, dim = kind === STORM || kind === RAIN ? 1 : smooth((n - 0.3) / 0.4);
-    wash.el.style.width = W + 'px';
-    wx.fillStyle = linear(wx, H * 0.55, H, [[0, css(0x00F0F4FA)], [1, css(0x8CF0F4FA, 1 - dim)]]);
-    wx.fillRect(0, 0, 16, H);
-    wx.fillStyle = linear(wx, 0, H, [[0, css(0x40040810, dim)], [0.3, css(0x00040810)], [0.6, css(0x00040810)], [1, css(0x73040810, dim)]]);
-    wx.fillRect(0, 0, 16, H);
-    if (kind === RAIN || kind === STORM) {   // the spray where the rain lands, rising from the bottom
-      var spray = blend(0x26DCE4EE, 0x1E788CAF, n);
-      wx.fillStyle = linear(wx, H * 0.6, H * 0.8, [[0, css(spray, 0)], [1, css(spray)]]);
-      wx.fillRect(0, H * 0.6, 16, H * 0.4);
-    }
-    if (kind === FOG) {   // a veil of haze over everything
-      wx.fillStyle = css(blend(0xFFECEEF0, 0xFF2C3442, n), 0.18 - 0.06 * n);
-      wx.fillRect(0, 0, 16, H);
-    }
-    s.appendChild(wash.el);
-    // The glass (shelf, drawer) takes the sky behind it, near the bottom of the screen
-    return {light: n >= 0.5 || kind === RAIN || kind === STORM,
-      glass: blend(blend(DAY[kind][1], DAY[kind][2], 0.7), blend(NIGHT[kind][1], NIGHT[kind][2], 0.7), n)};
-  }
-
   // MARK: - The seasons
 
   /*
@@ -870,12 +619,11 @@ var Sky = (function () {
    * glass and a dusting of white on the peaks in winter (more on a day that is really cold).
    */
   var PEAKS = [35, 125.5, 219, 311];   // day of the year of each season's middle: winter, spring, summer, autumn
-  // Tints for each season (winter, spring, summer, autumn): the mountains' sky, far ridges, near ridges; the weather
-  // sky's horizon.
-  var SEASON_SKY = [0xFFDCE6F0, 0xFFF3F2E2, 0xFFFBE7C6, 0xFFF4D9A8];
-  var SEASON_FAR = [0xFFB8C6D4, 0xFFB9CDB4, 0xFFA9C2B0, 0xFFD2B79A];
-  var SEASON_NEAR = [0xFF34465E, 0xFF3E5E45, 0xFF1F4A3E, 0xFF6A3E26];
-  var SEASON_HORIZON = [0xFFD8E4F2, 0xFFE6F2E0, 0xFFF6E8CF, 0xFFF0DAB2];
+  // Tints for each season (winter, spring, summer, autumn): the horizon (crisp in winter, hazy in summer), the far
+  // and the near ridges (bare, fresh green, deep green, rust).
+  var SEASON_HORIZON = [0xFFD3E2F1, 0xFFDCE8EC, 0xFFE4E9EA, 0xFFDDE3E6];
+  var SEASON_FAR = [0xFF9AAAC0, 0xFF96AAA0, 0xFF8FA39A, 0xFFA59A8C];
+  var SEASON_NEAR = [0xFF2E3A48, 0xFF33493A, 0xFF27402F, 0xFF4A3B2C];
 
   function seasons(ms, lat) {
     var start = Date.UTC(new Date(ms).getUTCFullYear(), 0, 1), day = (ms - start) / 86400000;
@@ -921,11 +669,11 @@ var Sky = (function () {
   }
 
   function petalArt(rnd) {
-    var c = canvas(20, 14), x = c.ctx, tone = blend(0xFFF8D3DC, 0xFFFBE6EA, rnd());
+    var c = canvas(20, 14), x = c.ctx, tone = blend(0xFFF2A9BE, 0xFFF7C4D2, rnd());
     x.save();
     x.translate(10, 7);
     x.scale(9, 6);
-    x.fillStyle = radial(x, -0.2, -0.2, 1.2, [[0, css(0xFFFFF4F6)], [0.6, css(tone)], [1, css(blend(tone, 0xFFE89AAE, 0.5))]]);
+    x.fillStyle = radial(x, -0.2, -0.2, 1.2, [[0, css(blend(tone, 0xFFFFFFFF, 0.5))], [0.55, css(tone)], [1, css(blend(tone, 0xFFC7607E, 0.45))]]);
     x.beginPath();
     circle(x, 0, 0, 1);
     x.fill();
@@ -991,7 +739,7 @@ var Sky = (function () {
     if (!se || se.amp <= 0) return;
     var w = se.w, amp = se.amp, rnd = random(41), i;
     if (calm) {
-      var petals = Math.round(24 * w[1] * amp * (1 - 0.5 * n));
+      var petals = Math.round(16 * w[1] * amp * (1 - 0.9 * n));   // at night only a few, in the dark
       if (petals > 0) {
         var pl = depthLayer(scene, NEAR * 0.5), pa = [petalArt(rnd), petalArt(rnd), petalArt(rnd)];
         for (i = 0; i < petals; i++) {
@@ -1156,104 +904,84 @@ var Sky = (function () {
     }
   }
 
-  /** A disc's brush bands: four wavy bands across its lower half, from x0 for `width` (disc of radius r centred at x0 + r). */
-  function bands(ctx, x0, cy, r, width, color) {
-    ctx.save();
-    ctx.fillStyle = css(color);
-    for (var i = 0; i < 4; i++) {
-      var by = cy + r * (0.02 + i * 0.22);
-      ctx.beginPath();
-      ctx.moveTo(x0, cy + r * 1.2);
-      for (var x = 0; x <= width + 0.01; x += r / 12) ctx.lineTo(x0 + x, by + Math.sin((x - r) / r * 3 + i * 1.3) * r * 0.06);
-      ctx.lineTo(x0 + width, cy + r * 1.2);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function buildInk(s, kind, drizzle, hour, ctx) {
-    var l = inkLook(kind, hour), night = l.night >= 0.5, i, se = ctx.season;
-    if (se) {   // the season's colors over the day's and the weather's
-      var dayLight = 1 - 0.6 * l.night;
-      l.sky0 = seasonTint(l.sky0, SEASON_SKY, se, 0.25 * dayLight);
-      l.sky1 = seasonTint(l.sky1, SEASON_SKY, se, 0.3 * dayLight);
-      l.far = seasonTint(l.far, SEASON_FAR, se, 0.4 * dayLight);
-      l.near = seasonTint(l.near, SEASON_NEAR, se, 0.62 * dayLight);
+  function buildMountains(s, kind, drizzle, ctx) {
+    var l = look(kind, ctx.elev), n = l.night, night = n >= 0.5, i, se = ctx.season;
+    if (se) {   // the season's light and land over the day's and the weather's
+      var dayLight = 1 - 0.7 * n;
+      l.horizon = seasonTint(l.horizon, SEASON_HORIZON, se, 0.22 * dayLight);
+      l.far = seasonTint(l.far, SEASON_FAR, se, 0.3 * dayLight);
+      l.near = seasonTint(l.near, SEASON_NEAR, se, 0.5 * dayLight);
       // Misty mornings in autumn and winter, clear summer days
-      l.mist *= 1 + se.amp * (0.6 * (se.w[3] + se.w[0]) - 0.4 * se.w[2]);
+      l.mist *= 1 + se.amp * (0.5 * (se.w[3] + se.w[0]) - 0.35 * se.w[2]);
     }
-    if (kind === CLOUDY && !drizzle && !ctx.snow && l.night > 0.6) l.stars = (l.night - 0.6) / 0.4 * 0.35;   // between the clouds
-    if (ctx.elev !== null && !l.moon && l.sun0 !== 0) l.sy = sunY(ctx.elev, l.sy);   // the sun as high as it really is
 
+    // The sky: deep overhead, pale at the horizon (behind the ridges)
     var base = canvas(16, H, 0, 0);
     base.el.style.width = W + 'px';
-    base.ctx.fillStyle = linear(base.ctx, 0, H * 0.62, [[0, css(l.sky0)], [1, css(l.sky1)]]);
+    base.ctx.fillStyle = linear(base.ctx, 0, HORIZON, [[0, css(l.zenith)], [0.55, css(l.mid)], [1, css(l.horizon)]]);
     base.ctx.fillRect(0, 0, 16, H);
     s.appendChild(base.el);
     var far = depthLayer(s, FAR);
 
-    // The night sky over the city: its real stars, the Milky Way, the planets (warmer, as the ink's colors)
+    // The night sky over the city: its real stars, the Milky Way, the planets
     if (l.stars > 0.01) {
       var starLayer = div('wsky-part', far);
       starLayer.style.opacity = l.stars;
-      starSky(starLayer, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash, ink: true,
+      starSky(starLayer, {now: ctx.now, lat: ctx.lat, lon: ctx.lon, moonWash: ctx.moonWash,
         milky: l.stars * l.stars * (1 - ctx.moonWash) * (kind === CLEAR ? 1 : kind === PARTLY ? 0.6 : 0)});
     }
 
-    // The sun or the moon: a soft glow, the disc lit from the top, a few wavy brush bands across its lower half
-    if (l.sun0 !== 0 && l.sunA > 0.01 && !(l.moon && ctx.moon.lit < 0.03)) {   // a new moon isn't there to see
-      var a = Math.min(1, l.sunA), r = l.sr, size = r * 6, d = canvas(size, size, l.sx - size / 2, l.sy - size / 2), dx = d.ctx, c = size / 2;
-      var glowA = l.moon ? 0.2 * (0.3 + 0.7 * ctx.moon.lit) : 0.16;
-      dx.globalAlpha = a;
-      dx.fillStyle = radial(dx, c, c, r * 3, [[0, css(l.sun0, glowA)], [0.27, css(l.sun0, glowA)], [1, css(withAlpha(l.sun0, 0))]]);
-      dx.fillRect(0, 0, size, size);
-      var disc = canvas(size, size), ox = disc.ctx;
-      ox.beginPath();
-      circle(ox, c, c, r);
-      ox.fillStyle = linear(ox, c - r, c + r, [[0, css(l.sun0)], [0.5, css(blend(l.sun0, l.sun1, 0.3))], [1, css(blend(l.sun1, l.sky1, l.moon ? 0 : 0.25))]]);
-      ox.fill();
-      if (l.moon) bands(ox, c - r, c, r, 2 * r, 0x14FFFAEB);   // the moon's, faint, stay still
-      if (l.moon) {   // the moon in its phase: the dark side only faintly there
-        ox.globalCompositeOperation = 'destination-in';
-        ox.fillStyle = '#000';
-        moonPath(ox, c, c, r, ctx.moon, ctx.south);
-        ox.fill();
-        dx.fillStyle = css(blend(l.sky0, 0xFF000000, 0.2), 0.45);
-        dx.beginPath();
-        circle(dx, c, c, r);
-        dx.fill();
+    // The moon, only when it's up: in its phase, faint by day, bright at night, dimmed by the clouds
+    var moonA = ctx.moon.lit < 0.03 ? 0 : smooth((ctx.moonAlt + 1) / 4) * (0.28 + 0.72 * n) * l.shows;
+    if (moonA > 0.02) {
+      var mr = 46, mx = 1250, my = sunY(ctx.moonAlt), ms = mr * 8, mc = ms / 2, mo = canvas(ms, ms, mx - mc, my - mc), mg = mo.ctx;
+      mg.fillStyle = radial(mg, mc, mc, mr * 4, [[0, css(0xFFC9D6EA, 0.16 * ctx.moon.lit * n)], [1, css(0x00C9D6EA)]]);
+      mg.fillRect(0, 0, ms, ms);
+      mg.fillStyle = css(blend(l.zenith, 0xFF000000, 0.15), 0.5 * n);   // the dark side, just there at night
+      mg.beginPath();
+      circle(mg, mc, mc, mr);
+      mg.fill();
+      var lit = canvas(ms, ms), lx = lit.ctx;
+      lx.beginPath();
+      circle(lx, mc, mc, mr);
+      lx.fillStyle = radial(lx, mc - mr * 0.2, mc - mr * 0.25, mr * 1.2, [[0, css(0xFFF4F5F7)], [1, css(0xFFD5D9DF)]]);
+      lx.fill();
+      lx.fillStyle = css(0xFFB9BEC6, 0.35);   // the seas
+      for (i = 0; i < 5; i++) {
+        lx.beginPath();
+        circle(lx, mc + [-14, 8, 18, -4, 22][i], mc + [-12, -18, 4, 14, -4][i], [11, 9, 7, 8, 5][i]);
+        lx.fill();
       }
-      dx.setTransform(1, 0, 0, 1, 0, 0);
-      dx.drawImage(disc.el, 0, 0);
-      far.appendChild(d.el);
-      if (!l.moon) {
-        // The sun's brush bands flow slowly across it (InkSky: sin(3x/r + 1.3i + 0.15t)): a strip one wave longer than
-        // the disc, inside a round window, moved by one wave every 42 s.
-        var wave = Math.PI * 2 * r / 3, win = div('wsky-disc', far), strip = canvas(2 * r + wave, 2 * r);
-        win.style.left = (l.sx - r) + 'px';
-        win.style.top = (l.sy - r) + 'px';
-        win.style.width = win.style.height = 2 * r + 'px';
-        win.style.opacity = a;
-        bands(strip.ctx, 0, r, r, 2 * r + wave, 0x33FFF2E4);
-        win.appendChild(strip.el);
-        move(strip.el, 'transform: translate3d(0,0,0)', 'transform: translate3d(' + -wave + 'px,0,0)', Math.PI * 2 / 0.15, 0);
-      }
+      lx.globalCompositeOperation = 'destination-in';
+      lx.fillStyle = '#000';
+      moonPath(lx, mc, mc, mr, ctx.moon, ctx.south);
+      lx.fill();
+      mg.setTransform(1, 0, 0, 1, 0, 0);
+      mg.drawImage(lit.el, 0, 0);
+      mo.el.style.opacity = moonA;
+      far.appendChild(mo.el);
     }
 
-    // Soft cloud washes: partly cloudy keeps a composition swaying in place; cloudier skies drift across
+    // The sun as high as it really is: white by day, yellow, then orange and larger as it nears the horizon
+    if (l.sun && l.shows > 0.01 && ctx.elev > -2) {
+      var low = smooth((10 - ctx.elev) / 11), r = 58 + 26 * low, size = r * 12, c = size / 2;
+      var sx = ctx.sunX, sy = sunY(ctx.elev), d = canvas(size, size, sx - c, sy - c), dx = d.ctx;
+      dx.globalAlpha = l.shows;
+      dx.fillStyle = radial(dx, c, c, r * 6, [[0, css(l.sun, 0.55 - 0.15 * low)], [0.16, css(l.sun, 0.28)], [0.45, css(l.sun, 0.08)], [1, css(withAlpha(l.sun, 0))]]);
+      dx.fillRect(0, 0, size, size);
+      dx.beginPath();
+      circle(dx, c, c, r);
+      dx.fillStyle = radial(dx, c, c, r, [[0, css(blend(l.sun, 0xFFFFFFFF, 0.6))], [0.85, css(l.sun)], [1, css(blend(l.sun, l.horizon, 0.3))]]);
+      dx.fill();
+      far.appendChild(d.el);
+    }
+
+    // Clouds: soft washes, lit by the sky's own light (pink and gold near sunset, grey in the rain, dark at night)
     var clouds = depthLayer(s, MID * 0.6);
     if (l.clouds > 0) {
-      var tone = night ? blend(l.sky1, l.far, 0.5) : kind === STORM ? blend(l.sky0, l.near, 0.3)
-          : kind >= CLOUDY ? blend(blend(l.sky1, 0xFFFFFFFF, 0.55), l.far, 0.12) : blend(l.sky1, 0xFFFFFFFF, 0.92), fade = 1;
-      if (!night && kind !== STORM && l.sunA > 0) {   // a low sun: the clouds melt into the sky's own warm colour
-        var low = clamp((l.sy - 250) / 220, 0, 1);
-        if (low > 0) {
-          tone = blend(tone, blend(blend(l.sky0, l.sky1, 0.45), 0xFFFFFFFF, 0.14), (kind >= CLOUDY ? 0.5 : 0.9) * low);
-          fade = 1 - (kind >= CLOUDY ? 0.15 : 0.35) * low;
-        }
-      }
-      var art = [inkCloud(0, tone, fade), inkCloud(1, tone, fade), inkCloud(2, tone, fade)];
+      var glow = smooth((8 - ctx.elev) / 9) * (1 - n) * (kind <= CLOUDY ? 1 : 0.3);
+      var tone = blend(blend(CLOUD_TONE[kind], blend(l.horizon, 0xFFFFFFFF, 0.25), glow * 0.7), blend(l.horizon, l.far, 0.55), n);
+      var art = [inkCloud(0, tone, 1), inkCloud(1, tone, 1), inkCloud(2, tone, 1)];
       for (i = 0; i < l.clouds; i++) {
         var img = image(art[i % 3], 'wsky-cloud', clouds), width, y;
         if (kind === PARTLY && i < ANCHORS.length) {
@@ -1276,36 +1004,37 @@ var Sky = (function () {
     }
     var mid = depthLayer(s, MID);
 
-    // The mountains, far to near (two ridges in each depth), with mist drifting between the depths
-    var mistColor = l.sky1, streak = null, layers = [far, mid, null];
+    // The mountains, far to near (two ridges in each depth): the far ones fade into the horizon's haze, the near ones
+    // are dark; mist drifts between the depths
+    var haze = l.horizon, streak = null, layers = [far, mid, null];
     for (var g = 0; g < 3; g++) {
       var layer = g === 2 ? depthLayer(s, NEAR) : depthLayer(s, [FAR, MID][g]);
       layers[g] = layer;
       var bw = W + 2 * MARGIN, bh = H - TOP, rc = canvas(bw, bh, -MARGIN, TOP, RES[g]), rx = rc.ctx;
       rx.translate(MARGIN, -TOP);
       for (var j = g * 2; j < g * 2 + 2; j++) {
-        var rr = RIDGES[j], crest = blend(l.far, l.near, Math.pow(j / 5, 1.15));
-        if (l.fog) crest = blend(crest, mistColor, j < 4 ? 0.55 - j * 0.08 : 0.25);
+        var rr = RIDGES[j], crest = blend(blend(l.far, l.near, Math.pow(j / 5, 1.15)), haze, (1 - j / 5) * 0.3);
+        if (l.fog) crest = blend(crest, haze, j < 4 ? 0.55 - j * 0.08 : 0.25);
         rx.beginPath();
         rx.moveTo(-MARGIN, H);
         for (var x = -160; x <= 2080; x += 8) rx.lineTo(x, ridgeY(x, rr));
         rx.lineTo(W + MARGIN, H);
         rx.closePath();
-        rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.4, rr[0] + 150, [[0, css(crest)], [0.5, css(blend(crest, mistColor, 0.3))], [1, css(blend(crest, mistColor, 0.6))]]);
+        rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.4, rr[0] + 150, [[0, css(crest)], [0.5, css(blend(crest, haze, 0.25))], [1, css(blend(crest, haze, 0.5))]]);
         rx.fill();
         rx.save();
         rx.clip();
         // Snow on the peaks (and in winter a dusting of it): the higher a crest climbs, the whiter it is
         var dust = ctx.snow ? 1 : se ? se.w[0] * se.amp * 0.85 * (ctx.temp === null ? 1 : clamp((10 - ctx.temp) / 8, 0, 1)) : 0;
         if (dust > 0.05) {
-          var cap = blend(0xFFFFFFFF, 0xFFC8D2E0, l.night);
+          var cap = blend(blend(0xFFFFFFFF, l.horizon, 0.15), 0xFF9AA6B8, n);
           rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.25, rr[0] - rr[1] * (ctx.snow ? 0.35 : 0.55),
               [[0, css(cap, 0.92 * dust)], [0.6, css(cap, 0.55 * dust)], [1, css(cap, 0)]]);
           rx.fillRect(-MARGIN, rr[0] - rr[1] * 1.6, W + 2 * MARGIN, rr[1] * 1.3);
         }
-        // contour lines flowing down from the crest
-        rx.strokeStyle = css(blend(crest, night ? 0xFF8899AA : 0xFF000000, night ? 0.25 : 0.3), 0.4);
-        rx.lineWidth = 1.3;
+        // Fine contour lines flowing down from the crest
+        rx.strokeStyle = css(blend(crest, night ? 0xFF8899AA : 0xFF000000, night ? 0.2 : 0.25), 0.28);
+        rx.lineWidth = 1.1;
         for (var k = 1; k <= 4; k++) {
           var off = k * k * 4 + 6;
           rx.beginPath();
@@ -1319,8 +1048,8 @@ var Sky = (function () {
       }
       layer.appendChild(rc.el);
       if (g === 2 && !l.fog && l.mist < 1.2) continue;
-      var ma = l.fog ? 0.9 : Math.min(0.95, (night ? 0.35 : 0.5) * l.mist);
-      if (!streak) streak = mist(opaque(mistColor));
+      var ma = l.fog ? 0.9 : Math.min(0.9, (night ? 0.3 : 0.45) * l.mist);
+      if (!streak) streak = mist(opaque(haze));
       var m = image(streak, 'wsky-mist', layer);
       m.style.top = (440 + g * 110) + 'px';
       m.style.opacity = ma;
@@ -1330,15 +1059,18 @@ var Sky = (function () {
 
     var near = depthLayer(s, NEAR);
     if (kind === STORM) lightning(s, layers[0], mid);
-    if (kind === RAIN || kind === STORM) {   // light rain outside, faint, and the drops on the glass in front
-      rain(near, kind === STORM, [css(night ? 0x0FD2DCEB : 0x0E323E4A), css(night ? 0x1BD2DCEB : 0x18323E4A)], [1.2, 1.8], 6.8,
+    if (kind === RAIN || kind === STORM) {   // the rain outside, and the drops on the glass in front
+      rain(near, kind === STORM, [css(night ? 0x1FD2DCEB : 0x30E6ECF2), css(night ? 0x33D2DCEB : 0x4DE6ECF2)], [1.2, 1.8], 6.8,
           [kind === STORM ? 28 : 18, kind === STORM ? 12 : 8]);
     }
-    if (ctx.snow) snow(near, l.night);
-    seasonThings(s, near, ctx, l.night, !ctx.snow && !drizzle && kind !== RAIN && kind !== STORM && kind !== FOG);
+    if (ctx.snow) snow(near, n);
+    seasonThings(s, near, ctx, n, !ctx.snow && !drizzle && kind !== RAIN && kind !== STORM && kind !== FOG);
     if (drizzle || kind === RAIN || kind === STORM) glassLayer(depthLayer(s, NEAR * 0.15), drizzle ? 0 : kind === STORM ? 2 : 1, night);
-    // The glass (shelf, drawer) takes the misty mountains behind it
-    return {light: night || kind === STORM, glass: blend(blend(l.far, l.near, 0.45), l.sky1, 0.35)};
+    // The text turns light once the sun is down to 2° (the sky already dimming behind the clock at dawn and dusk, then
+    // the night), or under a sky the weather has made very dark; by day it stays dark, never flipping at noon.
+    // The glass (shelf, drawer) takes the hazy mountains behind it.
+    var behind = argb(blend(l.zenith, l.mid, 0.6)), lum = (0.2126 * behind[1] + 0.7152 * behind[2] + 0.0722 * behind[3]) / 255;
+    return {light: ctx.elev < 2 || lum < 0.32 || kind === STORM, glass: blend(blend(l.far, l.near, 0.45), l.horizon, 0.35)};
   }
 
   // MARK: - Scenes over time
@@ -1374,43 +1106,34 @@ var Sky = (function () {
   }
 
   /**
-   * The sky now for these settings: which scene, and how long its fade into the next takes. The weather sky steps by
-   * 1/40 of the way from day to night (as the sun goes from 3° above the horizon to 9° below it, a twilight as long as
-   * it really is there today); the mountains by 3 minutes of their day.
+   * The sky now for these settings: which scene, and how long its fade into the next takes. A scene stands for the sun
+   * at a height (in steps of half a degree), the moon at one (steps of 3°), a weather and a season; its fade lasts as
+   * long as the sun really takes to climb or sink by that half degree today (a long while at noon, a few minutes at
+   * dusk), so the sky keeps moving on.
    */
   function state(o) {
     var now = Date.now(), lat = parseFloat(o.lat), lon = parseFloat(o.lon), ok = !isNaN(lat) && !isNaN(lon);
-    var s = ok ? sun(now, lat, lon) : {elev: null, polar: 'none'};
+    var s = ok ? sun(now, lat, lon) : null, hour = new Date(now).getHours();
+    var elev = o.theme === 'light' ? 45 : o.theme === 'dark' ? -25 : s ? s.elev : hour >= 6 && hour < 18 ? 30 : -25;
     var k = kind(o.code), drizzle = o.code >= 51 && o.code <= 57;
-    var phase = moonPhase(now), la = ok ? lat : 45, lo = ok ? lon : 0;
-    var ctx = {elev: o.theme === 'auto' ? s.elev : null, moon: phase, south: lat < 0, now: now, lat: la, lon: lo,
+    var phase = moonPhase(now), la = ok ? lat : 45, lo = ok ? lon : 0, moonAlt = moonAltitude(now, la, lo);
+    // The sun crosses the sky from the right, highest a little right of the middle at noon, down to the right again
+    var f = s && s.rise ? clamp((now - s.rise) / (s.set - s.rise), 0, 1) : 0.5;
+    var ctx = {elev: elev, sunX: Math.round(1470 - 270 * Math.sin(Math.PI * f)), moon: phase, moonAlt: moonAlt,
+      south: lat < 0, now: now, lat: la, lon: lo,
       // How much a bright moon that's up washes the faint stars out
-      moonWash: phase.lit * clamp(Math.sin(moonAltitude(now, la, lo) * RAD) * 2.5, 0, 1),
+      moonWash: phase.lit * clamp(Math.sin(moonAlt * RAD) * 2.5, 0, 1),
       snow: o.code >= 71 && o.code <= 77 || o.code === 85 || o.code === 86,
       season: o.seasons === false ? null : seasons(now, la), temp: typeof o.temp === 'number' ? o.temp : null};
     // The season, in steps of about a week (so a scene changes for it every few days, too slowly to see)
     var sk = ctx.season ? ctx.season.w.map(function (x) { return Math.round(x * ctx.season.amp * 12); }).join('') : 'x';
     var tag = (ctx.snow ? 's' : '') + (o.motion === false ? 'still' : '') + sk + (ctx.temp === null ? '' : ctx.temp < 0 ? 'f' : ctx.temp < 4 ? 'c' : '');
-    if (o.style === 'ink') {
-      var hour = o.theme === 'light' ? 12 : o.theme === 'dark' ? 0 : ok && s.polar !== 'none' ? fixedHour(now, s) : new Date(now).getHours() + new Date(now).getMinutes() / 60;
-      var step = Math.round(hour * 20) / 20;
-      // A step is 3 minutes of the fixed day: longer in real time on a long summer day, shorter in winter. Its fade
-      // lasts that long, and a little more (the check runs every 20 s), so the next one starts before it ends.
-      var ratio = s.rise && now >= s.rise && now <= s.set ? (s.set - s.rise) / 3600000 / (SUNSET - SUNRISE) : 1;
-      return {key: 'ink' + (drizzle ? 'd' : k) + tag + '@' + step, weather: 'ink' + (drizzle ? 'd' : k) + tag, seconds: Math.round(180 * ratio) + 25,
-        build: function (scene) { return buildInk(scene, drizzle ? CLOUDY : k, drizzle, step, ctx); }};
-    }
-    function nightAt(t) {
-      if (o.theme === 'light') return 0;
-      if (o.theme === 'dark') return 1;
-      if (!ok) { var h = new Date(t).getHours(); return h < 6 || h >= 18 ? 1 : 0; }
-      return smooth((3 - sun(t, lat, lon).elev) / 12);
-    }
-    var n = nightAt(now), q = Math.round(n * 40) / 40;
-    // How long the sky takes to the next 1/40 at today's pace of the dusk (or the dawn): the fade lasts that long.
-    var rate = Math.abs(nightAt(now + 120000) - n) / 120;
-    return {key: 'sky' + k + tag + '@' + q, weather: 'sky' + k + tag, seconds: Math.round(clamp(rate > 0 ? 1 / 40 / rate : 600, 20, 600)) + 25,
-      build: function (scene) { return buildWeather(scene, k, q, ctx); }};
+    var step = Math.round(clamp(elev, -20, 70) * 2) / 2, moonStep = Math.round(clamp(moonAlt, -6, 90) / 3);
+    ctx.elev = o.theme === 'auto' ? step : elev;
+    var rate = s && o.theme === 'auto' ? Math.abs(sun(now + 120000, lat, lon).elev - s.elev) / 120 : 0;
+    var weather = 'm' + (drizzle ? 'd' : k) + tag;
+    return {key: weather + '@' + step + '/' + moonStep, weather: weather, seconds: Math.round(clamp(rate > 0 ? 0.5 / rate : 600, 20, 900)) + 25,
+      build: function (scene) { return buildMountains(scene, drizzle ? CLOUDY : k, drizzle, ctx); }};
   }
 
   function place(s) {
@@ -1456,8 +1179,7 @@ var Sky = (function () {
 
   return {
     /**
-     * Shows a background in `into`: {style: 'ink' (mountains) or 'sky', code: the weather (Open-Meteo, or null), lat,
-     * lon: the city, theme: 'auto', 'light' (always day) or 'dark' (always night), motion: false to keep it still,
+     * Shows the mountains in `into`: {code: the weather (Open-Meteo, or null), lat, lon: the city, theme: 'auto', 'light' (always day) or 'dark' (always night), motion: false to keep it still,
      * seasons: false to leave the seasons out, temp: the temperature outside (°C) or null}. The same again changes nothing;
      * time going by is followed from here (every 20 s).
      */
