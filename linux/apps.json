@@ -64,5 +64,148 @@
       "run",
       "tv.kodi.Kodi"
     ]
+  },
+  {
+    "id": "org.jellyfin.JellyfinDesktop",
+    "title": "Jellyfin",
+    "icon": "icons/jellyfin.svg",
+    "exec": [
+      "flatpak",
+      "run",
+      "org.jellyfin.JellyfinDesktop"
+    ]
+  },
+  {
+    "id": "jellyfinmediaplayer",
+    "title": "Jellyfin",
+    "icon": "icons/jellyfin.svg",
+    "exec": [
+      "jellyfinmediaplayer",
+      "--fullscreen",
+      "--tv"
+    ]
+  },
+  {
+    "id": "steam",
+    "title": "Steam",
+    "icon": "icons/steam.svg",
+    "exec": [
+      "steam",
+      "-gamepadui"
+    ]
+  },
+  {
+    "id": "com.valvesoftware.Steam",
+    "title": "Steam",
+    "icon": "icons/steam.svg",
+    "exec": [
+      "flatpak",
+      "run",
+      "com.valvesoftware.Steam"
+    ]
+  },
+  {
+    "id": "org.libretro.RetroArch",
+    "title": "RetroArch",
+    "exec": [
+      "flatpak",
+      "run",
+      "org.libretro.RetroArch"
+    ],
+    "color": "#B4202A"
+  },
+  {
+    "id": "retroarch",
+    "title": "RetroArch",
+    "exec": [
+      "retroarch",
+      "--menu"
+    ],
+    "color": "#B4202A"
+  },
+  {
+    "id": "spotify",
+    "title": "Spotify",
+    "icon": "icons/spotify.svg",
+    "exec": [
+      "spotify",
+      "--start-fullscreen"
+    ],
+    "keys": true
+  },
+  {
+    "id": "io.github.ungoogled_software.ungoogled_chromium",
+    "title": "Browser",
+    "color": "#4285F4",
+    "exec": [
+      "flatpak",
+      "run",
+      "io.github.ungoogled_software.ungoogled_chromium",
+      "--kiosk",
+      "https://www.youtube.com/tv"
+    ],
+    "keys": true
+  },
+  {
+    "id": "ungoogled-chromium-kiosk",
+    "title": "Browser",
+    "color": "#4285F4",
+    "exec": [
+      "ungoogled-chromium",
+      "--kiosk",
+      "https://www.youtube.com/tv"
+    ],
+    "keys": true
+  },
+  {
+    "id": "chromium-kiosk",
+    "title": "Browser",
+    "exec": [
+      "chromium",
+      "--kiosk",
+      "https://www.youtube.com/tv"
+    ],
+    "keys": true,
+    "color": "#4285F4"
+  },
+  {
+    "id": "chrome-kiosk",
+    "title": "Browser",
+    "exec": [
+      "google-chrome-stable",
+      "--kiosk",
+      "https://www.youtube.com/tv"
+    ],
+    "keys": true,
+    "color": "#4285F4"
+  },
+  {
+    "id": "firefox-kiosk",
+    "title": "Browser",
+    "exec": [
+      "firefox",
+      "--kiosk",
+      "https://www.youtube.com/tv"
+    ],
+    "keys": true,
+    "color": "#E66000"
+  },
+  {
+    "id": "io.github.ramazankara.nightjar",
+    "title": "Nightjar",
+    "color": "#F5B041",
+    "exec": [
+      "flatpak",
+      "run",
+      "io.github.ramazankara.nightjar"
+    ]
+  },
+  {
+    "id": "nightjar",
+    "title": "Nightjar",
+    "color": "#F5B041",
+    "exec": [
+      "nightjar"
+    ]
   }
 ]

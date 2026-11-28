@@ -152,7 +152,7 @@ This build takes your city from the TV's time zone (change it in *Home Settings*
 
 ## A Linux PC on the TV
 
-The same home screen for a PC on the TV's HDMI: a small Linux box becomes the TV's home, run from the sofa with a game controller (an 8BitDo, an Xbox or a PlayStation pad) or, where the PC has HDMI-CEC, the TV's own remote. The shelf holds the PC's apps from [linux/apps.json](linux/apps.json) (Moonlight, Stremio, Kodi and Plex HTPC, as Flatpaks or installed packages, whichever the PC has). It runs in Electron and scales to the screen, 1080p, 1440p or 4K.
+The same home screen for a PC on the TV's HDMI: a small Linux box becomes the TV's home, run from the sofa with a game controller (an 8BitDo, an Xbox or a PlayStation pad) or, where the PC has HDMI-CEC, the TV's own remote. The shelf holds the PC's apps from [linux/apps.json](linux/apps.json) (Moonlight, Nightjar, Stremio, Kodi, Plex HTPC, Jellyfin, Steam, RetroArch, Spotify and a kiosk browser (Ungoogled Chromium, Chromium, Chrome or Firefox), as Flatpaks or installed packages, whichever the PC has). It runs in Electron and scales to the screen, 1080p, 1440p or 4K.
 
 Tested on Debian 13 with GNOME; other distributions work with the same packages.
 
