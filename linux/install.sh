@@ -194,8 +194,8 @@ do_install() {
   put "$tmp/cec.conf" /etc/modprobe.d/freemytv-cec.conf
   if [ -e "$CEC_PARAM" ]; then
     local old
-    old="$(cat "$CEC_PARAM")"
-    [ -n "$(entries param)" ] || note "param $CEC_PARAM $old"
+    old="$(sudo cat "$CEC_PARAM" 2>/dev/null || true)"   # readable by root only
+    [ -n "$(entries param)" ] || [ -z "$old" ] || note "param $CEC_PARAM $old"
     echo 1000 | sudo tee "$CEC_PARAM" >/dev/null || true
   fi
   if command -v update-initramfs >/dev/null; then sudo update-initramfs -u >/dev/null && note "initramfs" || true; fi
