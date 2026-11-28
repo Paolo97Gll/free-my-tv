@@ -7,7 +7,9 @@
 #   linux/install.sh --uninstall --purge   # ...and Free My TV's own data too (Home Settings, the TMDB key, apps.json)
 #   add --yes to answer the questions with yes
 #
-# It asks for sudo for the system part: the packages (v4l-utils for cec-ctl, python3-evdev for padkeys.py, Node.js),
+# It needs Node.js 22.12 or newer with npm (Electron 45 asks for it; Debian 13's own is 20): install it first, from
+# NodeSource for instance. It asks for sudo for the system part: the packages (v4l-utils for cec-ctl, python3-evdev
+# for padkeys.py),
 # the udev rule (linux/udev), uinput loaded at boot, and CEC over DisplayPort kept while the TV sleeps. The app itself
 # runs from this folder: build again (python3 linux/build.py) after changing config.properties or pulling a new version.
 #
@@ -23,7 +25,7 @@ APPS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/freemytv"
 LOG="$STATE/install.log"
 BACKUP="$STATE/backup"
-PACKAGES="v4l-utils python3-evdev nodejs npm"
+PACKAGES="v4l-utils python3-evdev"
 CEC_PARAM=/sys/module/drm_display_helper/parameters/drm_dp_cec_unregister_delay
 # Electron keeps the page's data (localStorage: Home Settings, the TMDB key) under the app's name.
 APP_DATA="${XDG_CONFIG_HOME:-$HOME/.config}/Free My TV"
@@ -127,6 +129,17 @@ forget_missing() {
 # Not named install: that would shadow the install command the functions here use.
 
 do_install() {
+  # Node.js first, before anything changes: Electron 45 needs 22.12 or newer, and npm with it. Not from apt: Debian's
+  # is too old, and its npm package would pull its own nodejs over one installed from NodeSource.
+  local node_v
+  node_v="$(node --version 2>/dev/null | sed 's/^v//')"
+  if [ -z "$node_v" ] || ! command -v npm >/dev/null || [ "$(printf '%s\n' 22.12.0 "$node_v" | sort -V | head -1)" != 22.12.0 ]; then
+    echo "Free My TV needs Node.js 22.12 or newer, with npm (found: ${node_v:-none}). Nothing was changed." >&2
+    echo "Install it first, from NodeSource for instance (https://github.com/nodesource/distributions), then run this again." >&2
+    exit 1
+  fi
+  echo "== Node.js $node_v"
+
   local tmp
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' RETURN
@@ -139,8 +152,7 @@ do_install() {
     installed_packages > "$tmp/before"
     # What apt is about to add (their dependencies too), written down before it starts: an install that fails or is
     # stopped halfway still leaves a record of what went in. Only new packages ("Inst x (...)"), not the upgrades of
-    # ones already there ("Inst x [old] (...)"). Without what they only recommend: Debian's npm recommends a compiler,
-    # git and eslint (hundreds of packages).
+    # ones already there ("Inst x [old] (...)"). Without what they only recommend.
     PLANNED=""
     for p in $(LC_ALL=C apt-get -s install --no-install-recommends $need | awk '$1 == "Inst" && $3 !~ /^\[/ {print $2}' | plain); do
       logged "package $p" || { note "package $p"; PLANNED="$PLANNED $p"; }

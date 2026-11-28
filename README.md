@@ -160,9 +160,9 @@ Tested on Debian 13 with GNOME; other distributions work with the same packages.
    ```bash
    flatpak install flathub com.moonlight_stream.Moonlight com.stremio.Stremio
    ```
-2. **Install Free My TV** from its repository. It asks for sudo once, for the packages (`v4l-utils`, `python3-evdev`, Node.js) and the system settings below, then builds the app and starts it with your session. The app runs from this folder, so keep it where it is:
+2. **Install Free My TV** from its repository. It needs Node.js 22.12 or newer first (Debian 13's own is too old: take it from [NodeSource](https://github.com/nodesource/distributions)). It asks for sudo once, for the packages (`v4l-utils`, `python3-evdev`) and the system settings below, then builds the app and starts it with your session. The app runs from this folder, so keep it where it is:
    ```bash
-   git clone https://github.com/Paolo97Gll/free-my-tv && cd free-my-tv
+   git clone -b feat/linux https://github.com/Paolo97Gll/free-my-tv && cd free-my-tv
    linux/install.sh
    ```
    Fill in `config.properties` first if you want your city and your [TMDB key](#the-tmdb-key) built in (or type them later in *Home Settings*). To try it in a window first: `python3 linux/build.py`, then `npm install` and `npm start -- --windowed` in `linux/electron` (`--size=2560x1440` shows it as a 1440p TV would).
