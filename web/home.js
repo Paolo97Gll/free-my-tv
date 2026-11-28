@@ -404,6 +404,10 @@
         }
       }
       if (!out.length) out = apps.slice(0, FEW_APPS);
+    } else if (TV.name === 'linux') {
+      // A PC's list is the person's own already (linux/apps.json, in its order): the shelf takes it as it is, not the
+      // streaming apps a TV's shelf looks for.
+      out = apps.slice(0, FEW_APPS);
     } else {
       for (var s = 0; s < SHELF.length && out.length < FEW_APPS; s++) {
         for (var a = 0; a < apps.length; a++) {
