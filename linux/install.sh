@@ -26,6 +26,16 @@ STATE="${XDG_STATE_HOME:-$HOME/.local/state}/freemytv"
 LOG="$STATE/install.log"
 BACKUP="$STATE/backup"
 PACKAGES="v4l-utils python3-evdev"
+
+# Whether what a package is there for already works, wherever it came from (another repository, pip, a build of
+# one's own): then apt isn't asked for it. v4l-utils is there for cec-ctl, python3-evdev for Python's evdev module.
+provided() {
+  case "$1" in
+    v4l-utils) command -v cec-ctl >/dev/null ;;
+    python3-evdev) python3 -c 'import evdev' >/dev/null 2>&1 ;;
+    *) is_installed "$1" ;;
+  esac
+}
 CEC_PARAM=/sys/module/drm_display_helper/parameters/drm_dp_cec_unregister_delay
 # Electron keeps the page's data (localStorage: Home Settings, the TMDB key) under the app's name.
 APP_DATA="${XDG_CONFIG_HOME:-$HOME/.config}/Free My TV"
@@ -147,7 +157,7 @@ do_install() {
   echo "== Packages"
   local need="" p
   forget_missing $(entries package)
-  for p in $PACKAGES; do is_installed "$p" || need="$need $p"; done
+  for p in $PACKAGES; do provided "$p" || need="$need $p"; done
   if [ -n "$need" ]; then
     installed_packages > "$tmp/before"
     # What apt is about to add (their dependencies too), written down before it starts: an install that fails or is
