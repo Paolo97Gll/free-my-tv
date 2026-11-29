@@ -9,7 +9,7 @@
 #
 # It needs Node.js 22.12 or newer with npm (Electron 45 asks for it; Debian 13's own is 20): install it first, from
 # NodeSource for instance. It asks for sudo for the system part: the packages (v4l-utils for cec-ctl, python3-evdev
-# for padkeys.py), the udev rule (linux/udev: also the TV remote's OK, Return, digits, Channel), uinput loaded at
+# for padkeys.py), the udev rules (linux/udev: also the TV remote's OK, Return, digits, Channel), uinput loaded at
 # boot, and CEC over DisplayPort kept while the TV sleeps. The app itself runs from this folder: build again
 # (python3 linux/build.py) after changing config.properties or pulling a new version.
 #
@@ -183,6 +183,7 @@ do_install() {
 
   echo "== System settings"
   put linux/udev/70-freemytv.rules /etc/udev/rules.d/70-freemytv.rules
+  put linux/udev/90-freemytv-cec.rules /etc/udev/rules.d/90-freemytv-cec.rules
   echo uinput > "$tmp/uinput.conf"
   put "$tmp/uinput.conf" /etc/modules-load.d/freemytv.conf
   if ! lsmod 2>/dev/null | grep -q '^uinput ' && [ ! -d /sys/module/uinput ]; then
@@ -251,7 +252,7 @@ do_uninstall() {
   fi
 
   echo "This undoes the Free My TV install:"
-  echo "  - start-up entry and app list entry, udev rule (with the TV remote's keys), uinput at boot, the CEC setting"
+  echo "  - start-up entry and app list entry, udev rules (with the TV remote's keys), uinput at boot, the CEC setting"
   [ ${#packages[@]} -gt 0 ] && echo "  - the packages it installed (${#packages[@]}): ${packages[*]}"
   echo "  - the built app (out/linux) and its downloads (linux/electron/node_modules)"
   $purge && echo "  - Free My TV's data: Home Settings, the TMDB key, ~/.config/freemytv (apps.json)"
