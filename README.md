@@ -59,6 +59,9 @@ Tested on Debian 13 with GNOME; other distributions work with the same packages.
    `npm start -- --windowed` in `linux/electron` (`--size=2560x1440` shows it as a 1440p TV would).
 3. **Make the PC a TV box** in GNOME's settings: *Users* → *Automatic Login* on, and *Power* → *Screen Blank* to your
    liking. The TV's picture then starts on Free My TV when the PC turns on.
+   GNOME opens its Activities overview after every login; Free My TV closes it by itself a moment after it starts. If
+   it stays open on your GNOME version, the [No overview at start-up](https://extensions.gnome.org/extension/4099/no-overview/)
+   extension does the same.
 
 **The controller:** the d-pad or the left stick move, A opens, B goes back. In an app, the app has the controller to
 itself (Moonlight passes it to your games); a long press of the controller's Home button closes the app and brings Free

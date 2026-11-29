@@ -48,7 +48,8 @@ PC before you do it.
   - `i18n/`: the catalogues. `symbols/`, `fonts/`, `icons/`: assets.
 - `linux/build.py`: copies `web/` into `out/linux/` with `config.js` and `i18n.js`. `--generic` builds without
   `config.properties` (the city from the time zone).
-- `linux/electron/`: `main.js` (the window, IPC, About), `launcher.js` (apps from `linux/apps.json` or
+- `linux/electron/`: `main.js` (the window, IPC, About; `closeOverview` shuts GNOME's Activities overview after the
+  login through GNOME Shell's `OverviewActive` D-Bus property), `launcher.js` (apps from `linux/apps.json` or
   `~/.config/freemytv/apps.json`, one at a time; the window hides while one runs), `cec.js` (HDMI-CEC), `preload.js`
   (all the page may ask of the PC). `linux/padkeys.py`: a controller as keys for apps marked `"keys": true`.
 - Picks (TMDB) open in Stremio when the PC has it (`Data.stremio`, `pickTarget` in home.js): `stremio:///detail/...`

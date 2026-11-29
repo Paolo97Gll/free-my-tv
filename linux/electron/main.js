@@ -9,6 +9,7 @@
  *   npm start -- --size=2560x1440   a window of that size: the screen scales to it as on a 1440p TV
  */
 const {app, BrowserWindow, dialog, ipcMain} = require('electron');
+const {execFile} = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -61,7 +62,7 @@ function createWindow() {
       backgroundThrottling: true
     }
   });
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => { win.show(); closeOverview(); });
   // The home screen never leaves its page, and opens nothing in a window of its own.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({action: 'deny'}));
@@ -71,6 +72,25 @@ function createWindow() {
   }
   win.on('closed', () => { win = null; });
   win.loadFile(path.join(WEB, 'index.html'));
+}
+
+/**
+ * GNOME (40 and newer) opens its Activities overview after the login, over everything: the shrunken desktop, the dash
+ * and the top bar. There's no setting for it, but GNOME Shell's own D-Bus property closes it. Tried a few times in the
+ * first seconds, since the overview can open after our window does; elsewhere, or without gdbus, nothing happens.
+ */
+function closeOverview() {
+  if (windowed || !/gnome/i.test(process.env.XDG_CURRENT_DESKTOP || '') || !launcher.onPath('gdbus')) return;
+  const args = ['call', '--session', '--dest', 'org.gnome.Shell', '--object-path', '/org/gnome/Shell',
+    '--method', 'org.freedesktop.DBus.Properties.Set', 'org.gnome.Shell', 'OverviewActive', '<false>'];
+  for (const ms of [500, 1500, 3000, 6000, 10000]) {
+    setTimeout(() => {
+      execFile('gdbus', args, {timeout: 3000}, (err) => {
+        if (err && ms === 10000) console.error('Free My TV: GNOME\'s overview: ' + err.message.trim());
+      });
+      if (win && !launcher.isRunning()) win.focus();
+    }, ms);
+  }
 }
 
 /** Back to the front: the app closed. The page catches up on its own (visibilitychange in home.js). */
