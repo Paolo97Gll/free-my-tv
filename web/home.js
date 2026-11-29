@@ -790,6 +790,8 @@
         step: function (d) { cycle('background', ['ink', 'picks'], Prefs.background(), d); checkNight(); }},
       {label: tr('Motion'), toggle: Prefs.skyMotion(), dim: Prefs.background() === 'picks',
         step: function () { Prefs.set('skyMotion', !Prefs.skyMotion()); checkNight(); }},
+      {label: tr('Calm sky after'), value: idleName(Prefs.skyIdle()), dim: Prefs.background() === 'picks' || !Prefs.skyMotion(),
+        step: function (d) { cycle('skyIdle', Prefs.IDLE_STEPS, Prefs.skyIdle(), d); poke(); }},
       {label: tr('Lighter animations'), toggle: Prefs.skyLight(), dim: Prefs.background() === 'picks' || !Prefs.skyMotion(),
         step: function () { Prefs.set('skyLight', !Prefs.skyLight()); checkNight(); }},
       {label: tr('Seasons'), toggle: Prefs.skySeasons(), dim: Prefs.background() === 'picks',
@@ -1631,8 +1633,27 @@
     if (body.className.indexOf('skysaver') >= 0) checkNight();   // the scene back home
   }
 
+  // MARK: - Calm sky: after Home Settings > Calm sky after with no key, the live sky rests (sky.js); a key wakes it
+
+  var calmTimer = 0, calm = false;
+
+  function idleName(seconds) {
+    if (!seconds) return tr('Never');
+    return seconds < 60 ? trf('unit|{n} s', {n: seconds}) : seconds < 3600 ? trf('{n} min', {n: seconds / 60})
+        : trf('unit|{n} h', {n: seconds / 3600});
+  }
+
+  /** Someone is here: the sky comes back to life, and rests again after the set time without a key. */
+  function wake() {
+    if (calm) { calm = false; Sky.rest(false); }
+    clearTimeout(calmTimer);
+    var after = Prefs.skyIdle();
+    if (after) calmTimer = setTimeout(function () { calm = true; Sky.rest(true); }, after * 1000);
+  }
+
   function poke(ok) {
     idleAt = Date.now();
+    wake();
     if (ambientOn) { hideAmbient(); return true; }
     if (!saverOn) return false;
     var target = ok && Prefs.saverWatch() ? pickTarget(saverPick) : null, watched = saverPick;
@@ -1724,6 +1745,7 @@
     hideAmbient();
     if (document.hidden) return;
     idleAt = Date.now();
+    wake();   // back from an app: the sky comes back to life (softly, if it had calmed down meanwhile)
     renderClock();
     loadApps(function () { renderShelf(); renderDrawer(); updateFocus(); Data.refresh(); });
   });
@@ -1732,6 +1754,7 @@
   I18N.setClock(Prefs.clockFormat());
   checkNight();   // now, from the last forecast: not after the PC lists its apps, with the day look until then
   fit();
+  wake();
   renderTop();
   applyDim();
   tickClock();

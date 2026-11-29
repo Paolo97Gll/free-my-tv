@@ -8,8 +8,8 @@ header of `web/sky.js`, the licence files in `web/fonts/` and `web/symbols/`).
 The target is a small PC (an Intel i5-7500T with its HD 630) at 1080p or 4K: keep the GPU and the CPU idle when nothing
 moves, and light when something does (see *Performance* below).
 
-Before you push, run `tools/check.sh`: translations, the Prefs test, the build, and the syntax of every script. Every
-pull request runs it too (`.github/workflows/check.yml`).
+Before you push, run `tools/check.sh`: translations, the Prefs test, the build, and the syntax of every script. There
+is no CI: this is the only check.
 
 The person you're helping may not be technical. Keep it short and friendly, and say what you're about to do on their
 PC before you do it.
@@ -80,6 +80,11 @@ anything changed. At 4K one full-screen layer is 8 M pixels, and the HD 630 has 
   page is hidden (an app in front), or with no scene. The still star field is masked and cached, and turned every
   `CACHE_EVERY` ms. `Sky.stats()` reports frames drawn, partial ones, and each moving node's frame rate.
 - `Sky.cover()`: under the drawer or a sheet the sky runs at 15 fps at most.
+- `Sky.rest()` (home.js's `wake()`: after `Prefs.skyIdle()` seconds with no key or mouse, `sky_idle`): over `REST_MS`
+  the `fast` nodes (rain, snow, particles, twinkles, shooting stars, lightning) fade out while they keep moving, and the
+  rest slows to `REST_RATE` on the sky's own clock (`skyClock`, whose rate changes linearly, so nothing jumps). Turning
+  things (the stars) keep the wall clock, cached every `REST_CACHE` ms. A new scene fades in over 12 s at `REST_FPS`.
+  Waking does the same in reverse. A new `fast` thing in a scene must set `.fast = true` on its node.
 - *Lighter animations* (`sky_light`, `Prefs.skyLight`): 24 fps at most (every 5, 10, 20... ticks), and the season's
   particles (falling leaves and petals, fireflies: `particle` on their nodes) at 12.
 - A new scene (the sun half a degree on, a new weather) cross-fades in 3 to 4 seconds, not over the whole step: two

@@ -51,6 +51,12 @@ var Prefs = (function () {
     skyMotion: function () { return pick('skyMotion', CONFIG.skyMotion !== false) !== false; },
     /** Lighter animations: the live sky at 24 fps at most, falling leaves, petals and fireflies at 15. */
     skyLight: function () { return pick('skyLight', CONFIG.skyLight === true) === true; },
+    /** Home Settings > Calm sky after: seconds with no key before the sky rests (0: never); sky_idle, else 3 minutes. */
+    skyIdle: function () {
+      var v = pick('skyIdle', typeof CONFIG.skyIdle === 'number' ? CONFIG.skyIdle : 180);
+      return this.IDLE_STEPS.indexOf(v) >= 0 ? v : 180;
+    },
+    IDLE_STEPS: [30, 60, 180, 300, 600, 1800, 3600, 0],
     /** The live backgrounds follow the seasons (colors, petals, fireflies, leaves, frost); false leaves them out. */
     skySeasons: function () { return pick('skySeasons', CONFIG.skySeasons !== false) !== false; },
     /** OK on the screensaver opens the title it shows, in its app; any other key only closes it (off by default). */

@@ -22,7 +22,8 @@ SKIP = {'i18n'}   # packed into i18n.js instead
 GENERIC = {'tmdbKey': '', 'tmdbRegion': '', 'latitude': '', 'longitude': '', 'city': '', 'language': 'auto',
            'temperature': 'auto', 'theme': 'auto', 'hideAnimation': False,
            'hideApps': [], 'hideServices': [], 'shelfApps': [], 'drawerFirst': False, 'clockFormat': 'auto', 'background': 'ink', 'skyMotion': True, 'skySeasons': True,
-           'skyQuality': 'normal', 'skyLight': False}
+           'skyQuality': 'normal', 'skyLight': False,
+           'skyIdle': 180}
 
 
 def config_from_args(args):
@@ -81,6 +82,7 @@ def read_config(path):
         'skyMotion': flag('sky_motion', True),
         'skySeasons': flag('sky_seasons', True),
         'skyLight': flag('sky_light', False),
+        'skyIdle': idle_seconds(values.get('sky_idle', '')),
         # How sharp the live sky is drawn: low (960 px wide), normal (1280) or high (1920), then scaled to the screen.
         'skyQuality': quality if quality in ('low', 'normal', 'high') else 'normal',
         'hideAnimation': flag('hide_animation', False),
@@ -91,6 +93,19 @@ def read_config(path):
         # 24 or 12 forces the clock; auto follows the language's catalogue.
         'clockFormat': clock if clock in ('24', '12') else 'auto',
     }
+
+
+IDLE = {'30s': 30, '1m': 60, '3m': 180, '5m': 300, '10m': 600, '30m': 1800, '1h': 3600, 'never': 0}
+
+
+def idle_seconds(value):
+    """sky_idle (30s, 1m, 3m, 5m, 10m, 30m, 1h or never) in seconds; 3 minutes when empty."""
+    v = value.strip().lower()
+    if not v:
+        return 180
+    if v not in IDLE:
+        sys.exit('config.properties: sky_idle must be one of %s (got "%s")' % (', '.join(IDLE), value))
+    return IDLE[v]
 
 
 def catalogues():

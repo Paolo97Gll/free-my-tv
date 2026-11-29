@@ -33,7 +33,8 @@ kept, tuned to run light on small PCs (an Intel i5-7500T with its HD 630, at 108
 - **A screensaver to match**, and dimming for a dark room.
 - **Light on the GPU.** The live sky is drawn into one small canvas, only as often as what's moving in it needs (a few
   times a second for drifting clouds, never more than 30), redrawing only the places that changed, and scaled up; it
-  slows down under the drawer, and stops when nothing moves and whenever an app is in front. *Home Settings* →
+  slows down under the drawer, and stops when nothing moves and whenever an app is in front. After a few minutes with
+  nobody at the controls (*Home Settings* → *Calm sky after*) it calms down to next to no power, and wakes at the next key. *Home Settings* →
   *Lighter animations* lowers it further. On a 4K TV, setting the PC's display to 1080p (GNOME's *Displays*) lightens it further: the TV
   scales the picture up by itself.
 
@@ -105,6 +106,7 @@ The first values come from `config.properties`, created by the first build. Most
 | `background` | `ink`, the live sky over the mountains; or `picks`, the focused pick's photo | `ink` |
 | `sky_motion` | `false` keeps the live sky still (no drifting clouds, rain, snow or twinkling stars): the lightest on the GPU | `true` |
 | `sky_quality` | How sharp the live sky is drawn before it's scaled to the screen: `low` (960 px wide), `normal` (1280) or `high` (1920). Higher costs the GPU more | `normal` |
+| `sky_idle` | After how long with no key or mouse the live sky calms down, to use next to no power: rain, snow, falling leaves, fireflies and twinkles fade out over 10 seconds, and clouds, mist and the sky's colors slow to a crawl (the sun, the moon and the stars stay where they really are). Any key brings it back the same way. `30s`, `1m`, `3m`, `5m`, `10m`, `30m`, `1h` or `never`. Home Settings > *Calm sky after* | `3m` |
 | `sky_light` | `true`: lighter animations for a small GPU. The live sky runs at 24 frames a second at most (30 otherwise), and the falling leaves, petals and fireflies at 12. Home Settings > *Lighter animations* | `false` |
 | `sky_seasons` | `false` leaves the seasons out of the live sky | `true` |
 | `hide_services` | Streaming services to leave out of the picks (`netflix`, `prime`, `disney`…), comma separated | empty |
@@ -129,7 +131,7 @@ The picks come from [TMDB](https://www.themoviedb.org/). Create a free account, 
   HDMI-CEC, `preload.js` is all the page may ask of the PC.
 - `linux/install.sh` installs it for the session, `linux/padkeys.py` turns the controller into keys for apps that need
   them.
-- `tools/check.sh` runs every check (the CI runs it on each pull request).
+- `tools/check.sh` runs every check; run it before you push.
 
 ## Translations
 

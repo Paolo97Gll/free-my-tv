@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# What CI runs on every pull request (.github/workflows/check.yml). Run it before you push: the translations, the
-# home screen's build, its tests, and the syntax of every script. Needs Python 3 and Node.
+# Every check, to run before you push: the translations, the home screen's build, its tests, and the syntax of every
+# script. Needs Python 3 and Node.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

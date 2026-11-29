@@ -458,6 +458,7 @@ var Sky = (function () {
     // What twinkles and flashes by turns with the sky too, but apart from the still field (which is cached), clipped
     // above the horizon instead of faded into it.
     var sparks = div('wsky-part', parent), sparkle = div('wsky-heaven', sparks);
+    sparkle.fast = true;
     sparks.clipH = HORIZON - 60;
     sparkle.style.left = heaven.style.left;
     sparkle.style.top = heaven.style.top;
@@ -468,6 +469,7 @@ var Sky = (function () {
       twin.style.left = (t[0] - t[2] * 1.6) + 'px';
       twin.style.top = (t[1] - t[2] * 1.6) + 'px';
       twin.style.width = twin.style.height = t[2] * 3.2 + 'px';
+      twin.fast = true;
       move(twin, 'opacity: 0.15', 'opacity: 0.85', 1.2 + rnd() * 1.8, rnd(), true, 'opacity: 0.5');
     }
 
@@ -513,6 +515,7 @@ var Sky = (function () {
       sk.closePath();
       sk.fill();
       streak.el.style.opacity = 0;
+      streak.el.fast = true;
       sparks.appendChild(streak.el);
       var dx = Math.cos(angle * RAD) * 240, dy = Math.sin(angle * RAD) * 240;
       var start = 'translate3d(' + x0 + 'px,' + y0 + 'px,0) rotate(' + angle + 'deg)';
@@ -619,6 +622,7 @@ var Sky = (function () {
   function rain(layer, heavy, colors, widths, slantDeg, counts) {
     for (var k = 0; k < 2; k++) {
       var slant = div('wsky-rain', layer), sheet = div('wsky-sheet', slant), near = k === 1;
+      sheet.fast = true;
       transform(slant, 'skewX(' + -slantDeg + 'deg)');
       sheet.tile = rainTile(near, counts[k], colors[k], widths[k]);
       var speed = (near ? 2600 : 1600) * (heavy ? 1.25 : 1);
@@ -647,6 +651,7 @@ var Sky = (function () {
     var depths = [[61, 70, 1.2, 2.4, 45, 18, 7], [62, 40, 2, 3.6, 75, 30, 5], [63, 18, 3.5, 6, 120, 45, 4]];
     for (var i = 0; i < 3; i++) {
       var d = depths[i], sway = div('wsky-snow', layer), sheet = div('wsky-sheet', sway);
+      sway.fast = sheet.fast = true;
       sheet.tile = snowTile(d[0], d[1], d[2], d[3] * 1.25, color, alpha, blend(0xFF7A8699, 0xFF1A2232, n));
       move(sheet, 'transform: translate3d(0,0,0)', 'transform: translate3d(0,540px,0)', Math.round(540 / d[4] * 100) / 100, i * 0.29);
       move(sway, 'transform: translate3d(' + -d[5] + 'px,0,0)', 'transform: translate3d(' + d[5] + 'px,0,0)', d[6], i * 0.37, true,
@@ -660,6 +665,7 @@ var Sky = (function () {
       [330, -10, [110, 0, 84, 198, 122, 211, 70, 446, 104, 455, 40, 726], null]];
     for (var b = 0; b < 2; b++) {
       var flash = div('wsky-strike', null), strike = div('wsky-strike', mid), bolt = canvas(W, H), bx = bolt.ctx;
+      flash.fast = strike.fast = true;
       flash.fill = css(0xFFE8EEFF, 0.5);
       scene.insertBefore(flash, before);
       var at = bolts[b], pts = at[2];
@@ -825,6 +831,7 @@ var Sky = (function () {
         var rx = 30 + rnd() * 110, ry = 1.2 + rnd() * 2.2;
         softOval(sx, rnd() * 2400, h / 2 + (rnd() - 0.5) * 8, rx, ry, 3 + ry, light, (0.18 + rnd() * 0.2) * strength);
       }
+      strip.el.fast = true;
       layer.appendChild(strip.el);
       var dx = Math.round(6 + rnd() * 8), period = 1.1 + rnd() * 1.3, o = function (v) { return (v * Math.min(1, strength + 0.2)).toFixed(2); };
       frames(strip.el, [[0, 'opacity: ' + o(0.3) + '; transform: translate3d(0,0,0) scaleY(1)'],
@@ -986,6 +993,7 @@ var Sky = (function () {
       // 520 px tall behind the head, which moves down with it while the trail inside moves up as fast (so stands still).
       var rn = glass.runners[i], wob = rn.wob, dur = 1480 / rn.speed;
       var view = div('wsky-runner', layer), trail = canvas(80, 1480, 0, 0), tx = trail.ctx, head = canvas(80, 560, 0, 0), hx = head.ctx;
+      view.fast = trail.el.fast = true;
       view.style.left = (rn.x - 40) + 'px';
       tx.strokeStyle = css(night ? 0x24C8D7F0 : 0x47FFFFFF);
       tx.lineWidth = Math.max(1, rn.r * 0.45);
@@ -1230,7 +1238,10 @@ var Sky = (function () {
       moving: false, due: 0};
     o.v = o.opacity;
     o.t = o.ops;
-    if (n.anim) o.anim = compileAnim(n.anim, o, !leaf && !!n.particle);
+    if (n.anim) {
+      o.anim = compileAnim(n.anim, o, !leaf && !!n.particle);
+      o.anim.fast = !!n.fast || o.anim.particle;   // fades out while the sky rests
+    }
     if (!leaf) for (var i = 0; i < n.children.length; i++) o.kids.push(compile(n.children[i]));
     o.moving = !!o.anim;
     for (i = 0; i < o.kids.length; i++) o.moving = o.moving || o.kids[i].moving;
@@ -1296,13 +1307,50 @@ var Sky = (function () {
   var TICK = 1000 / 120, SLACK = 2 * TICK;   // what's due within SLACK of a frame updates on that frame
   var light = false, covered = false;
 
-  function ticksFor(a) {
+  // MARK: - Resting
+
+  /*
+   * After a while with nobody at the controls (home.js: Home Settings > Calm sky after), the sky rests. What moves fast
+   * (rain, snow, falling leaves and petals, fireflies, twinkles, shooting stars, lightning: `fast` on their nodes)
+   * fades out over REST_MS while it keeps moving, and everything else slows down to REST_RATE of its pace, on a clock
+   * of the sky's own (skyClock) whose speed changes smoothly, so nothing jumps. The sun, the moon and the turning stars
+   * keep the wall clock, turned only every REST_CACHE ms. A key or the mouse brings it all back the same way.
+   */
+  var REST_MS = 10000, REST_RATE = 0.03, REST_CACHE = 20000, REST_FPS = 2, REST_STEP = 4;
+  // From `at`: activity from af to ato (1 live, 0 resting), the clock's rate from rf to rt; v0 the sky's time at `at`.
+  var rest = {at: 0, af: 1, ato: 1, rf: 1, rt: 1, v0: 0};
+  var act = 1;   // the activity of the frame being drawn
+
+  function restDone(now) { return clamp((now - rest.at) / REST_MS, 0, 1); }
+  function activity(now) { return rest.af + (rest.ato - rest.af) * ease(restDone(now)); }
+  function rate(now) { return rest.rf + (rest.rt - rest.rf) * restDone(now); }
+
+  /** The sky's own time (ms): the wall clock while live, slower while resting, the rate changing linearly between. */
+  function skyClock(now) {
+    var dt = now - rest.at;
+    if (dt < REST_MS) return rest.v0 + dt * rest.rf + (rest.rt - rest.rf) * dt * dt / (2 * REST_MS);
+    return rest.v0 + REST_MS * (rest.rf + rest.rt) / 2 + (dt - REST_MS) * rest.rt;
+  }
+
+  function cacheEvery() { return act > 0 ? CACHE_EVERY : REST_CACHE; }
+
+  function setRest(on, now) {
+    var to = on ? 0 : 1;
+    if (to === rest.ato) return false;
+    var v = skyClock(now), r = rate(now), a = activity(now);
+    rest = {at: now, af: a, ato: to, rf: r, rt: on ? REST_RATE : 1, v0: v};
+    return true;
+  }
+
+  function ticksFor(a, r) {
     // Lighter animations: 24 fps at most, falling leaves, petals and fireflies at 12. Under the drawer or a sheet the
     // sky is half hidden behind glass: 15 fps at most (12 with Lighter animations).
     var base = light ? 5 : 4, least = covered || (light && a.particle) ? base * 2 : base;
-    var k = a.need > 0 ? 120 / a.need : 120 * 64;
+    var need = a.turns ? a.need : a.need * (r === undefined ? 1 : r);   // the sky's clock slowed down: fewer frames
+    if (rest.ato === 0 && act === 0 && !a.turns) need /= REST_STEP;   // resting: soft things move in a few bigger steps
+    var k = need > 0 ? 120 / need : 120 * 64;
     k = base * Math.pow(2, Math.max(0, Math.round(Math.log(k / base) / Math.LN2)));   // the nearest step
-    if (a.turns) k = Math.min(k, CACHE_EVERY / TICK);   // the twinkles turn with the cached field they sit on
+    if (a.turns) k = Math.min(k, cacheEvery() / TICK);   // the twinkles turn with the cached field they sit on
     return Math.max(least, k);
   }
 
@@ -1312,7 +1360,9 @@ var Sky = (function () {
   function evaluate(o, now) {
     var a = o.anim;
     if (!a) return;
-    var u = now / 1000 / a.cycle + a.phase, t;
+    if (a.fast && act === 0 && rest.ato === 0) { o.due = Infinity; return; }   // resting: faded out, nothing to update
+    var r = a.turns ? 1 : rate(now), clock = a.turns ? now : skyClock(now);
+    var u = clock / 1000 / a.cycle + a.phase, t;
     u -= Math.floor(u);
     if (a.alternate) { t = u * 2; t = ease(t < 1 ? t : 2 - t); } else t = u;
     var wait = Infinity;
@@ -1324,9 +1374,9 @@ var Sky = (function () {
       else o.t = lerpOps(s.from, s.to, f);
       // A segment that changes nothing (a shooting star's long wait) needs no update until it ends.
       if (!s.still) wait = 0;
-      else if (wait > 0 && !a.alternate) wait = Math.min(wait, (s.end - t) * a.cycle * 1000);
+      else if (wait > 0 && !a.alternate) wait = Math.min(wait, (s.end - t) * a.cycle * 1000 / r);
     }
-    var every = ticksFor(a) * TICK;
+    var every = ticksFor(a, r) * TICK;
     // From just past now: updated a little ahead of its tick (the frame's slack), it mustn't come due on that same tick.
     o.due = wait === Infinity ? Infinity : nextOn(every, now + Math.max(wait, SLACK));
   }
@@ -1475,7 +1525,7 @@ var Sky = (function () {
   }
 
   function drawNode(c, o, alpha, shift) {
-    var a = alpha * o.v;
+    var a = alpha * o.v * (o.anim && o.anim.fast ? act : 1);
     if (a < 0.004) return;
     c.save();
     c.translate(o.x + (o.depth === null ? 0 : -shift * o.depth), o.y);
@@ -1538,7 +1588,7 @@ var Sky = (function () {
     cc.fillStyle = linear(cc, o.mask[0] * scale, ch, [[0, '#000'], [1, 'rgba(0,0,0,0)']]);
     cc.fillRect(0, 0, cw, ch);
     cc.globalCompositeOperation = 'source-over';
-    o.cacheDue = nextOn(CACHE_EVERY, now + SLACK);
+    o.cacheDue = nextOn(cacheEvery(), now + SLACK);
   }
 
   function drawItem(c, it, alpha, shift) {
@@ -1629,7 +1679,9 @@ var Sky = (function () {
     if (!surface || !scenes.length || document.hidden) return;
     if (Date.now() < planned - SLACK) { raf = window.requestAnimationFrame(frame); return; }   // a screen frame too early
     var now = Date.now(), shift = parallaxNow(now), slack = SLACK;
-    var moving = shift !== parallax.to, full = moving || scenes.length > 1 || shift !== lastShift, i, j;
+    act = activity(now);
+    var resting = restDone(now) < 1;   // on the way to rest or back: everything fades, drawn whole
+    var moving = shift !== parallax.to, full = moving || resting || scenes.length > 1 || shift !== lastShift, i, j;
     // The newest scene that has fully faded in covers the ones under it: they go.
     for (i = scenes.length - 1; i > 0; i--) {
       if (now - scenes[i].born >= scenes[i].fade) { scenes.splice(0, i); full = true; break; }
@@ -1673,10 +1725,10 @@ var Sky = (function () {
       g.drawImage(fadeCanvas, 0, 0);
       g.globalAlpha = 1;
       g.setTransform(scale, 0, 0, scale, 0, 0);
-      soonest = Math.min(soonest, now + 1000 / FPS_MAX);
+      soonest = Math.min(soonest, now + 1000 / (act > 0 ? FPS_MAX : REST_FPS));
     }
     if (rects) g.restore();
-    if (moving) soonest = Math.min(soonest, now + 1000 / FPS_MAX);
+    if (moving || resting) soonest = Math.min(soonest, now + 1000 / (resting ? 15 : FPS_MAX));
     lastShift = shift;
     drawn++;
     schedule();
@@ -1806,7 +1858,7 @@ var Sky = (function () {
     // Time going by: a few seconds' fade into the next step. A new weather: a few seconds, eased. The first: at once.
     var scene = prepare(compile(root));
     scene.born = Date.now();
-    scene.fade = first ? 1 : same ? 4000 : 3000;
+    scene.fade = first ? 1 : rest.ato === 0 ? 12000 : same ? 4000 : 3000;   // resting: slower, at a few frames
     scene.linear = same;
     scene.ready = false;
     scenes.push(scene);
@@ -1873,6 +1925,15 @@ var Sky = (function () {
       clockTimer = 0;
       clearTimeout(timer);
       timer = 0;
+    },
+
+    /**
+     * Rests (true) or wakes (false) the sky over REST_MS: home.js calls it after a while with no key, and at the next.
+     */
+    rest: function (on) {
+      if (!setRest(!!on, Date.now())) return;
+      if (!on) for (var i = 0; i < scenes.length; i++) scenes[i].ready = false;   // the faded-out ones move again
+      redraw();
     },
 
     /** Whether the drawer or a sheet covers most of the sky: it moves at a lower frame rate behind them. */
