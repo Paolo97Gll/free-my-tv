@@ -4,7 +4,15 @@
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
 # 8BitDo controllers (USB vendor 2dc8), in any mode: their raw HID nodes too, for apps that read controllers that way.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2dc8", TAG+="uaccess"
-# The TV's remote over HDMI-CEC: OK, Return, digits, Channel (freemytv-cec.toml). It must run as the rc device comes,
-# before its input device does: libinput reads which keys a device has once, when it opens it, and drops the rest
-# (Esc and the digits aren't in the kernel's rc-cec keymap). A keymap loaded later takes effect at the next login.
-ACTION!="remove", SUBSYSTEM=="rc", ATTR{protocols}=="*cec*", RUN+="/usr/bin/ir-keytable -s $name -w /etc/rc_keymaps/freemytv-cec.toml"
+# The TV's remote over HDMI-CEC: the kernel's rc-cec keymap gives keys Chromium and most apps ignore (KEY_OK, KEY_EXIT,
+# and codes above 247 such as KEY_NUMERIC_1). OK (CEC Select) becomes Enter, Return (CEC Back/Exit) Esc, the digits
+# 0-9, Channel up and down Page up and down. udev's keyboard builtin sets them on the input device as it comes, before
+# libinput opens it: libinput reads which keys a device has once, then, and drops the rest (Esc and the digits aren't
+# in rc-cec). Set later (an install with the TV on), they take effect at the next login.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", SUBSYSTEMS=="rc", ATTRS{protocols}=="*cec*", \
+  ENV{KEYBOARD_KEY_00}="enter", ENV{KEYBOARD_KEY_0d}="esc", \
+  ENV{KEYBOARD_KEY_20}="0", ENV{KEYBOARD_KEY_21}="1", ENV{KEYBOARD_KEY_22}="2", ENV{KEYBOARD_KEY_23}="3", \
+  ENV{KEYBOARD_KEY_24}="4", ENV{KEYBOARD_KEY_25}="5", ENV{KEYBOARD_KEY_26}="6", ENV{KEYBOARD_KEY_27}="7", \
+  ENV{KEYBOARD_KEY_28}="8", ENV{KEYBOARD_KEY_29}="9", \
+  ENV{KEYBOARD_KEY_30}="pageup", ENV{KEYBOARD_KEY_31}="pagedown", \
+  RUN{builtin}+="keyboard"

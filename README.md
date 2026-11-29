@@ -21,7 +21,9 @@ kept, tuned to run light on small PCs (an Intel i5-7500T with its HD 630, at 108
 
 - **Your apps, front and center.** The PC's apps from [linux/apps.json](linux/apps.json) (Moonlight, Nightjar, Stremio,
   Kodi, Plex HTPC, Jellyfin, Steam, RetroArch, Spotify and a kiosk browser), as Flatpaks or installed packages,
-  whichever the PC has. Pick them and their order in *Home Settings* → *Shelf*.
+  whichever the PC has. Pick which ones the shelf shows, and their order, in *Home Settings* → *Apps on the shelf*
+  (OK shows or hides an app, ← → move it); the hidden ones stay in *All Apps*. Each tile shows the app's own logo, the
+  one it installs on the PC.
 - **Trending picks.** Three fresh picks every hour from what's trending this week and the latest releases (with a
   free [TMDB key](#the-tmdb-key)), from the streaming services you pick in *Home Settings* → *Picks from*. OK opens
   the title's page in [Stremio](https://www.stremio.com/) (it needs to be installed, with the addons you use), or the
@@ -33,7 +35,7 @@ kept, tuned to run light on small PCs (an Intel i5-7500T with its HD 630, at 108
 - **A screensaver to match**, and dimming for a dark room.
 - **Light on the GPU.** The live sky is drawn into one small canvas, only as often as what's moving in it needs (a few
   times a second for drifting clouds, never more than 30), redrawing only the places that changed, and scaled up; it
-  slows down under the drawer, and stops when nothing moves and whenever an app is in front. After a few minutes with
+  stops when nothing moves and whenever an app is in front. After a few minutes with
   nobody at the controls (*Home Settings* → *Calm sky after*) it calms down to next to no power, and wakes at the next key. *Home Settings* →
   *Lighter animations* lowers it further. On a 4K TV, setting the PC's display to 1080p (GNOME's *Displays*) lightens it further: the TV
   scales the picture up by itself.
@@ -104,7 +106,6 @@ The first values come from `config.properties`, created by the first build. Most
 | `city` | The name on the weather card | `Weather` |
 | `hide_animation` | Leave cartoons and anime out of the picks | `false` |
 | `language` | `auto` (follows the system), or a language with a [translation](#translations) | `auto` |
-| `temperature` | `C`, `F` or `auto` | `auto` |
 | `clock_format` | `24`, `12` or `auto` (the language's own) | `auto` |
 | `theme` | `auto` (dark from sunset to sunrise), `light` or `dark` | `auto` |
 | `background` | `ink`, the live sky over the mountains; or `picks`, the focused pick's photo | `ink` |

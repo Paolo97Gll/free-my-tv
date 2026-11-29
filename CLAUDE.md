@@ -26,8 +26,8 @@ PC before you do it.
 
 1. **Ask** for their city, if they didn't say.
 2. **Tools:** Python 3, Node.js 22.12+ (`node -v`; Debian 13's own is too old: NodeSource), git.
-3. **Settings:** `python3 linux/build.py` once creates `config.properties`. Fill in `latitude`, `longitude`, `city`,
-   `tmdb_region` and `temperature` for their city.
+3. **Settings:** `python3 linux/build.py` once creates `config.properties`. Fill in `latitude`, `longitude`, `city`
+   and `tmdb_region` for their city.
 4. **Install:** `linux/install.sh` (sudo once, for `v4l-utils`, `python3-evdev`, the udev rule and the CEC setting).
    It builds the app, runs `npm install` in `linux/electron` and starts it with the session.
 5. **Try in a window:** `python3 linux/build.py`, then in `linux/electron` `npm start -- --windowed`
@@ -80,7 +80,6 @@ anything changed. At 4K one full-screen layer is 8 M pixels, and the HD 630 has 
   drawn into one picture, made again only when the depths shift. It stops when nothing moves (Motion off), while the
   page is hidden (an app in front), or with no scene. The still star field is masked and cached, and turned every
   `CACHE_EVERY` ms. `Sky.stats()` reports frames drawn, partial ones, and each moving node's frame rate.
-- `Sky.cover()`: under the drawer or a sheet the sky runs at 15 fps at most.
 - `Sky.rest()` (home.js's `wake()`: after `Prefs.skyIdle()` seconds with no key or mouse, `sky_idle`): over `REST_MS`
   the `fast` nodes (rain, snow, particles, twinkles, shooting stars, lightning) fade out while they keep moving, and the
   rest slows to `REST_RATE` on the sky's own clock (`skyClock`, whose rate changes linearly, so nothing jumps). Turning

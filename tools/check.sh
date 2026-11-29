@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 
 python3 tools/translate.py --check
 node tests/WebPrefsTest.js
+node tests/IconsTest.js
 
 # The build lands where your own does (with your city and TMDB key): keep yours and put it back afterwards.
 kept=""

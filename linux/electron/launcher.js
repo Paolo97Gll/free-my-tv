@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const {spawn} = require('child_process');
+const icons = require('./icons');
 
 const CONFIG_HOME = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
 const USER_APPS = path.join(CONFIG_HOME, 'freemytv', 'apps.json');
@@ -57,8 +58,9 @@ function list(shipped) {
   for (const app of readList(shipped)) {
     if (!app || !app.id || !app.title || seen[app.title] || !installed(app)) continue;
     seen[app.title] = true;
-    let icon = app.icon || '';
-    if (icon.charAt(0) === '/') icon = 'file://' + icon;   // a picture of the person's own, by its full path
+    // A picture of the person's own (a full path) or one in web/icons; else the one the app ships with.
+    let icon = app.icon || icons.systemIcon(app);
+    if (icon.charAt(0) === '/') icon = 'file://' + encodeURI(icon);
     out.push({id: app.id, title: app.title, icon: icon, color: app.color || ''});
   }
   return out;

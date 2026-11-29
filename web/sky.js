@@ -1305,7 +1305,7 @@ var Sky = (function () {
    * thing keeps where it was, so a frame redraws only what changed.
    */
   var TICK = 1000 / 120, SLACK = 2 * TICK;   // what's due within SLACK of a frame updates on that frame
-  var light = false, covered = false;
+  var light = false;
 
   // MARK: - Resting
 
@@ -1343,9 +1343,8 @@ var Sky = (function () {
   }
 
   function ticksFor(a, r) {
-    // Lighter animations: 24 fps at most, falling leaves, petals and fireflies at 12. Under the drawer or a sheet the
-    // sky is half hidden behind glass: 15 fps at most (12 with Lighter animations).
-    var base = light ? 5 : 4, least = covered || (light && a.particle) ? base * 2 : base;
+    // Lighter animations: 24 fps at most, falling leaves, petals and fireflies at 12.
+    var base = light ? 5 : 4, least = light && a.particle ? base * 2 : base;
     var need = a.turns ? a.need : a.need * (r === undefined ? 1 : r);   // the sky's clock slowed down: fewer frames
     if (rest.ato === 0 && act === 0 && !a.turns) need /= REST_STEP;   // resting: soft things move in a few bigger steps
     var k = need > 0 ? 120 / need : 120 * 64;
@@ -1933,13 +1932,6 @@ var Sky = (function () {
     rest: function (on) {
       if (!setRest(!!on, Date.now())) return;
       if (!on) for (var i = 0; i < scenes.length; i++) scenes[i].ready = false;   // the faded-out ones move again
-      redraw();
-    },
-
-    /** Whether the drawer or a sheet covers most of the sky: it moves at a lower frame rate behind them. */
-    cover: function (on) {
-      if (!!on === covered) return;
-      covered = !!on;
       redraw();
     },
 

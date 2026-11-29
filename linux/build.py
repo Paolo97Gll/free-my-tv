@@ -20,7 +20,7 @@ OUT = os.path.join(ROOT, 'out', 'linux')
 SKIP = {'i18n'}   # packed into i18n.js instead
 
 GENERIC = {'tmdbKey': '', 'tmdbRegion': '', 'latitude': '', 'longitude': '', 'city': '', 'language': 'auto',
-           'temperature': 'auto', 'theme': 'auto', 'hideAnimation': False,
+           'theme': 'auto', 'hideAnimation': False,
            'hideApps': [], 'hideServices': [], 'shelfApps': [], 'drawerFirst': False, 'clockFormat': 'auto', 'background': 'ink', 'skyMotion': True, 'skySeasons': True,
            'skyQuality': 'normal', 'skyLight': False,
            'skyIdle': 180}
@@ -75,7 +75,6 @@ def read_config(path):
         'longitude': number('longitude', '-74.0060'),
         'city': values.get('city', ''),
         'language': values.get('language', 'auto') or 'auto',
-        'temperature': values.get('temperature', 'auto') or 'auto',
         'theme': values.get('theme', 'auto') or 'auto',
         # Behind the home screen: ink (the mountains) or picks (the focused pick's photo).
         'background': 'picks' if values.get('background', '').strip().lower() == 'picks' else 'ink',

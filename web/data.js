@@ -26,9 +26,7 @@ var Place = (function () {
     lat: set ? CONFIG.latitude : tz ? tz.lat : '40.7128',
     lon: set ? CONFIG.longitude : tz ? tz.lon : '-74.0060',
     city: CONFIG.city || (!set && tz ? tz.name : ''),
-    country: country,
-    /** Fahrenheit for TVs in the US (by their time zone, or their language when it doesn't tell). */
-    fahrenheit: tz ? tz.country === 'US' : /-US$/i.test(navigator.language || '')
+    country: country
   };
 })();
 
@@ -42,7 +40,6 @@ var Prefs = (function () {
   return {
     version: 0,
     language: function () { return pick('language', CONFIG.language || 'auto'); },
-    temperature: function () { return pick('temperature', CONFIG.temperature || 'auto'); },
     theme: function () { return pick('theme', CONFIG.theme || 'auto'); },
     weather: function () { return pick('weather', true); },
     /** Behind the home screen: 'ink' (the mountains, sky.js) or 'picks' (the focused pick's photo). An earlier weather sky reads as mountains. */
@@ -642,9 +639,7 @@ var Data = (function () {
 
     degrees: function (v) {
       if (v === undefined || v === null || isNaN(v)) return '—';
-      var unit = Prefs.temperature();
-      var f = unit === 'F' || (unit === 'auto' && Place.fahrenheit);
-      return Math.round(f ? v * 9 / 5 + 32 : v) + '°';
+      return Math.round(v) + '°';   // Celsius
     },
     /** "3 PM", "15:00", "15 Uhr": the hourly forecast. */
     hour: function (at) { return formatDate('format|h a', at); },

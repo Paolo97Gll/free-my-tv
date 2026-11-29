@@ -27,6 +27,7 @@
       "preload.js",
       "launcher.js",
       "cec.js",
+      "icons.js",
       "package.json"
     ],
     "extraResources": [

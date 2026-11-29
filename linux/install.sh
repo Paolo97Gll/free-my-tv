@@ -183,7 +183,6 @@ do_install() {
 
   echo "== System settings"
   put linux/udev/70-freemytv.rules /etc/udev/rules.d/70-freemytv.rules
-  put linux/udev/freemytv-cec.toml /etc/rc_keymaps/freemytv-cec.toml
   echo uinput > "$tmp/uinput.conf"
   put "$tmp/uinput.conf" /etc/modules-load.d/freemytv.conf
   if ! lsmod 2>/dev/null | grep -q '^uinput ' && [ ! -d /sys/module/uinput ]; then
@@ -252,7 +251,7 @@ do_uninstall() {
   fi
 
   echo "This undoes the Free My TV install:"
-  echo "  - start-up entry and app list entry, udev rule, the remote's keymap, uinput at boot, the CEC setting"
+  echo "  - start-up entry and app list entry, udev rule (with the TV remote's keys), uinput at boot, the CEC setting"
   [ ${#packages[@]} -gt 0 ] && echo "  - the packages it installed (${#packages[@]}): ${packages[*]}"
   echo "  - the built app (out/linux) and its downloads (linux/electron/node_modules)"
   $purge && echo "  - Free My TV's data: Home Settings, the TMDB key, ~/.config/freemytv (apps.json)"
