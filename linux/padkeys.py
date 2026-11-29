@@ -12,6 +12,7 @@ Needs python3-evdev (Debian: apt install python3-evdev), read access to the cont
 for --keys, write access to /dev/uinput (linux/udev/70-freemytv.rules). Without them it says why and stops: the app
 then runs without these, and closes as it always does.
 """
+import math
 import os
 import selectors
 import sys
@@ -26,6 +27,9 @@ except ImportError:
 HOLD = 1.0                   # seconds on Home before the app closes
 DELAY, REPEAT = 0.4, 0.11    # a held arrow: its first repeat, then each next one
 SCAN = 3.0                   # seconds between looks for controllers connected meanwhile
+STICK_ON = 0.55              # how far the stick (its distance from the centre, 0 to 1) goes to start an arrow
+STICK_OFF = 0.35             # it must fall back below this to let go: a stick resting off-centre never presses
+AXIS_BIAS = 1.25             # the other axis must beat the current one by this much to turn a held arrow (diagonals)
 
 BUTTONS = {
     e.BTN_SOUTH: e.KEY_ENTER, e.BTN_EAST: e.KEY_ESC, e.BTN_SELECT: e.KEY_ESC,
@@ -33,6 +37,22 @@ BUTTONS = {
     e.BTN_DPAD_UP: e.KEY_UP, e.BTN_DPAD_DOWN: e.KEY_DOWN, e.BTN_DPAD_LEFT: e.KEY_LEFT, e.BTN_DPAD_RIGHT: e.KEY_RIGHT,
 }
 ARROWS = (e.KEY_UP, e.KEY_DOWN, e.KEY_LEFT, e.KEY_RIGHT)
+
+
+def stick_arrow(x, y, prev):
+    """The arrow key a stick position (each axis -1 to 1) means, given the one it meant a moment ago (or None): a round
+    dead zone that opens wider than it closes, and a held arrow keeps its axis until the other clearly wins."""
+    if math.hypot(x, y) <= (STICK_OFF if prev else STICK_ON):
+        return None
+    if prev is None:
+        horizontal = abs(x) >= abs(y)
+    elif prev in (e.KEY_LEFT, e.KEY_RIGHT):
+        horizontal = abs(y) <= abs(x) * AXIS_BIAS
+    else:
+        horizontal = abs(x) > abs(y) * AXIS_BIAS
+    if horizontal:
+        return e.KEY_LEFT if x < 0 else e.KEY_RIGHT
+    return e.KEY_UP if y < 0 else e.KEY_DOWN
 
 
 def controllers():
@@ -56,14 +76,15 @@ class Pad:
     def __init__(self, dev):
         self.dev = dev
         self.hat = {e.ABS_HAT0X: 0, e.ABS_HAT0Y: 0}
-        self.stick = {e.ABS_X: 0, e.ABS_Y: 0}
+        self.pos = {e.ABS_X: 0.0, e.ABS_Y: 0.0}   # the stick, each axis -1 to 1 from its own centre
+        self.stick = None                          # the arrow key it holds
         self.home_at = None
         self.centre = {}
         for code in (e.ABS_X, e.ABS_Y):
             try:
                 info = dev.absinfo(code)
                 self.centre[code] = ((info.min + info.max) / 2.0, (info.max - info.min) / 2.0 or 1.0)
-            except (OSError, KeyError):
+            except (OSError, KeyError, AttributeError):
                 pass
 
     def axis(self, code, value):
@@ -71,17 +92,22 @@ class Pad:
             self.hat[code] = (value > 0) - (value < 0)
         elif code in self.centre:
             mid, half = self.centre[code]
-            v = (value - mid) / half
-            self.stick[code] = 1 if v > 0.5 else -1 if v < -0.5 else 0
+            self.pos[code] = max(-1.0, min(1.0, (value - mid) / half))
+            self.stick = stick_arrow(self.pos[e.ABS_X], self.pos[e.ABS_Y], self.stick)
 
     def arrows(self):
-        x = self.hat[e.ABS_HAT0X] or self.stick[e.ABS_X]
-        y = self.hat[e.ABS_HAT0Y] or self.stick[e.ABS_Y]
+        x, y = self.hat[e.ABS_HAT0X], self.hat[e.ABS_HAT0Y]
         held = set()
         if x:
             held.add(e.KEY_LEFT if x < 0 else e.KEY_RIGHT)
         if y:
             held.add(e.KEY_UP if y < 0 else e.KEY_DOWN)
+        # The d-pad wins on an axis it holds.
+        if self.stick == e.KEY_LEFT or self.stick == e.KEY_RIGHT:
+            if not x:
+                held.add(self.stick)
+        elif self.stick is not None and not y:
+            held.add(self.stick)
         return held
 
 

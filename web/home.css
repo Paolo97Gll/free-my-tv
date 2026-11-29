@@ -1,20 +1,16 @@
 /*
  * The home screen on a 1920 × 1080 stage, with the Android app's measurements (HomeView): the title and tabs at the top
  * left, icon-only glass buttons at the top right, three picks, and the glass shelf at the bottom; ↓ on the shelf opens
- * the drawer (inputs, shortcuts, weather, prices). Light by day, dark from sunset to sunrise.
- * No CSS variables, grid or backdrop-filter: older LG TVs (webOS 3 and 4) don't have them, and blur is too heavy for
- * their GPUs. Only transform and opacity animate.
+ * the drawer (inputs, shortcuts, weather). Light by day, dark from sunset to sunrise.
+ * No backdrop-filter: blur is too heavy for a small PC's GPU at 4K. Only transform and opacity animate.
  */
-/* Inter in fixed weights (rsms/inter 4.1, web/fonts): Chromium before 62 (webOS 3 and 4, Tizen 3) can't use a variable
-   font's weights nor a "100 900" range. Measured on a 2016 LG (webOS 3.4): with the variable font alone, text at 200, 400
-   and 700 drew alike (the same width, 1102 px); with these, 700 is 1128 px. A TV loads only the weights a page shows,
-   and 100 falls back to 200. Without WOFF2 (Tizen 2.4's WebKit) each face falls back to the variable font, as before. */
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-ExtraLight.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 200; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-Light.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 300; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-Regular.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 400; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-Medium.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 500; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 600; }
-@font-face { font-family: 'Inter'; src: url('fonts/Inter-Bold.woff2') format('woff2'), url('fonts/InterVariable.ttf') format('truetype'); font-weight: 700; }
+/* Inter in fixed weights (rsms/inter 4.1, web/fonts, SIL OFL: web/fonts/OFL.txt). */
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-ExtraLight.woff2') format('woff2'); font-weight: 200; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-Light.woff2') format('woff2'); font-weight: 300; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-Regular.woff2') format('woff2'); font-weight: 400; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-Medium.woff2') format('woff2'); font-weight: 500; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-SemiBold.woff2') format('woff2'); font-weight: 600; }
+@font-face { font-family: 'Inter'; src: url('fonts/Inter-Bold.woff2') format('woff2'); font-weight: 700; }
 
 html, body {
   margin: 0;
@@ -26,7 +22,7 @@ html, body {
 }
 
 body {
-  font-family: 'Inter', 'LG Smart UI', 'Helvetica Neue', Arial, sans-serif;
+  font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
   color: #1D1D1F;
   -webkit-font-smoothing: antialiased;
   cursor: default;
@@ -73,37 +69,42 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .drawer-open #sky .lift { opacity: 0.32; }
 .night.drawer-open #sky .lift { opacity: 0.42; }
 
-/* The weather sky (sky.js; Home Settings > Background): it takes the place of the picks' photo and its veil. Each
-   scene fades in over the last; what moves in it moves by transform and opacity only. */
-#sky .wsky { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; display: none; }
+/* The live sky (sky.js; Home Settings > Background): one canvas, which takes the place of the picks' photo, its veil
+   and the plain gradients under it (nothing left to composite beneath it). */
+#sky .wsky, #ambient .wsky { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+#sky .wsky { display: none; }
 .wsky-on #sky .wsky { display: block; }
-.wsky-on #sky #bgA, .wsky-on #sky #bgB { display: none; }
-.wsky-on #sky .veil, .wsky-on.night #sky .veil { background: transparent; }
-.wsky-scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; }
-.wsky-scene.on { opacity: 1; }
-/* As specific as #sky canvas (the picks' photo, hidden until it's drawn), which would hide the sky's canvases too. */
-#sky .wsky canvas, #ambient .wsky canvas, .wsky-scene img { position: absolute; opacity: 1; -webkit-transition: none; transition: none; }
-#ambient .wsky { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
-.wsky-star { position: absolute; border-radius: 50%; }
-.wsky-heaven { position: absolute; -webkit-transform-origin: 50% 50%; transform-origin: 50% 50%; }
-.wsky-heaven canvas { left: 0; top: 0; }
-.wsky-disc { position: absolute; border-radius: 50%; overflow: hidden; }
-.wsky-runner { position: absolute; top: 0; width: 80px; height: 560px; overflow: hidden; }
-.wsky-snow { position: absolute; left: -200px; top: 0; width: 2500px; height: 1080px; overflow: hidden; }
-.wsky-depth { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; -webkit-transition: -webkit-transform 1.2s ease-out; transition: transform 1.2s ease-out; }
-.wsky-part { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
-.wsky-scene .wsky-cloud, .wsky-scene .wsky-mist { left: 0; top: 0; }
-#sky .wsky .wsky-wash { left: 0; top: 0; }
-.wsky-strike { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
-.wsky-strike { opacity: 0; }
-.wsky-rain {
-  position: absolute; left: -200px; top: 0; width: 2500px; height: 1080px; overflow: hidden;
-  -webkit-transform: skewX(-9.1deg); transform: skewX(-9.1deg); -webkit-transform-origin: 0 0; transform-origin: 0 0;
+.wsky-on #sky #bgA, .wsky-on #sky #bgB, .wsky-on #sky .grad, .wsky-on #sky .veil { display: none; }
+#sky canvas.wsky-surface, #ambient canvas.wsky-surface { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 1; transition: none; }
+
+/*
+ * MARK: - Focus shadows
+ * The focused thing's bigger shadow is drawn once, on a layer of its own, and only its opacity changes: a box-shadow
+ * that changes is painted again on every frame of the move, at the screen's size.
+ */
+.tab::before, .round::before, .card::before, .tile::before, .key::before, .cell .face::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
 }
-.wsky-sheet { position: absolute; left: 0; top: -540px; width: 2500px; height: 1620px; background-repeat: repeat; background-size: 960px 540px; }
-/* A strike: dark, the flash, a flicker, a second flash, dark again (7.5 s; WeatherSky's flash()). */
-@-webkit-keyframes wsky-flash { 0%, 86% { opacity: 0; } 87% { opacity: 1; } 88% { opacity: 0.1; } 89.5% { opacity: 0.7; } 92%, 100% { opacity: 0; } }
-@keyframes wsky-flash { 0%, 86% { opacity: 0; } 87% { opacity: 1; } 88% { opacity: 0.1; } 89.5% { opacity: 0.7; } 92%, 100% { opacity: 0; } }
+.card::before { border-radius: 18px; }
+.tab::before { box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22); }
+.night .tab::before { box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4); }
+.round::before { box-shadow: 0 14px 30px rgba(0, 0, 0, 0.2); }
+.card::before { box-shadow: 0 24px 46px rgba(0, 0, 0, 0.3); }
+.tile::before { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3); }
+.night .tile::before { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55); }
+.key::before { box-shadow: 0 16px 34px rgba(0, 0, 0, 0.42); }
+.cell .face::before { box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(255, 255, 255, 0.34); }
+.tab.focus::before, .round.focus::before, .card.focus::before, .tile.focus::before, .key.focus::before,
+.cell.focus .face::before { opacity: 1; }
 
 /* MARK: - Moving parts: the top fades and everything rises when the drawer opens. */
 
@@ -155,8 +156,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   font-weight: 500;
   line-height: 68px;
   color: #6E6E73;
-  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.17s, box-shadow 0.2s, color 0.17s;
-  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.17s, box-shadow 0.2s, color 0.17s;
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.17s, color 0.17s;
 }
 .tab.on { font-weight: 600; color: #1D1D1F; }
 .tab.focus {
@@ -164,32 +164,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   color: #1D1D1F;
   -webkit-transform: scale(1.05);
   transform: scale(1.05);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22);
 }
 .night #title, .night .tab.on { color: #F5F5F7; }
 .night .tab { color: rgba(245, 245, 247, 0.62); }
-.night .tab.focus { color: #1D1D1F; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.4); }
-
-/* Crypto quotes at the right end of the tab row: a quiet detail. */
-#quotes {
-  position: absolute;
-  right: 80px;
-  top: 178px;
-  height: 28px;
-  font-size: 21px;
-  line-height: 28px;
-  color: #8E8E93;
-  white-space: nowrap;
-  -webkit-transition: opacity 0.17s;
-  transition: opacity 0.17s;
-  -webkit-font-feature-settings: 'tnum';
-  font-feature-settings: 'tnum';
-}
-#quotes .q { display: inline-block; margin-left: 24px; }
-#quotes svg { width: 15px; height: 15px; vertical-align: -1px; margin-right: 6px; fill: rgba(142, 142, 147, 0.7); }
-#quotes.hide { opacity: 0; }
-.night #quotes { color: rgba(245, 245, 247, 0.62); }
-.night #quotes svg { fill: rgba(245, 245, 247, 0.55); }
+.night .tab.focus { color: #1D1D1F; }
 
 /* Live TV, HDMI Inputs and Settings: glass circles; the focused one turns white, with its name below. */
 .round {
@@ -202,11 +180,10 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background: linear-gradient(rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.5));
   box-shadow: 0 6px 26px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.5);
   color: #1D1D1F;
-  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.2s, background-color 0.17s;
-  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.2s, background-color 0.17s;
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.17s;
 }
 .round .sym { position: absolute; left: 20px; top: 20px; width: 28px; height: 28px; }
-.round.focus { background: #FFF; -webkit-transform: scale(1.1); transform: scale(1.1); box-shadow: 0 14px 30px rgba(0, 0, 0, 0.24); }
+.round.focus { background: #FFF; transform: scale(1.1); }
 .round .tip {
   position: absolute;
   top: 88px;
@@ -261,8 +238,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   background-size: cover;
   background-position: center;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
-  -webkit-transition: box-shadow 0.22s;
-  transition: box-shadow 0.22s;
 }
 /* As Backdrop.card(…, 0): taller than the card, a poster keeps its title and the wide card its photo's top. */
 .card .layer {
@@ -296,7 +271,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: opacity 0.17s;
 }
 .card.focus { -webkit-transform: translateY(-6px) scale(1.05); transform: translateY(-6px) scale(1.05); z-index: 2; }
-.card.focus .img { box-shadow: 0 24px 46px rgba(0, 0, 0, 0.34); }
 .card.focus .img::after { opacity: 1; }
 .card .name {
   position: absolute;
@@ -351,6 +325,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .no-key #title, .no-key #tabs { visibility: hidden; }
 .night #clock { color: #F5F5F7; }
 .night #clock .date { color: rgba(245, 245, 247, 0.62); }
+/* Over the live sky the clock follows the sky behind it (Sky.clockLight), with a soft static shadow for the in-between. */
+.wsky-on #clock { color: #1D1D1F; text-shadow: 0 1px 14px rgba(255, 255, 255, 0.32); }
+.wsky-on #clock .date { color: rgba(29, 29, 31, 0.74); }
+.wsky-on.clock-light #clock { color: #F5F5F7; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.5); }
+.wsky-on.clock-light #clock .date { color: rgba(245, 245, 247, 0.8); }
 
 /* MARK: - Shelf: the glass bar with the apps, each in its brand color; focused, a tile grows 20% and rises. */
 
@@ -382,11 +361,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   top: 854px;
   height: 126px;
   border-radius: 22px;
-  overflow: hidden;
   color: #FFF;
   box-shadow: 0 4px 22px rgba(0, 0, 0, 0.14);
-  -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.2s, opacity 0.3s;
-  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.2s, opacity 0.3s;
+  transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.3s;
 }
 .tile img { position: absolute; left: 50%; top: 50%; max-width: 76%; max-height: 62%; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); }
 /* a logo lifted off the TV's icon (home.js): as large as the tile allows */
@@ -414,21 +391,21 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   top: 0;
   right: 0;
   height: 50%;
+  border-radius: 22px 22px 0 0;
   background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0));
   background: linear-gradient(rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0));
   opacity: 0;
   -webkit-transition: opacity 0.17s;
   transition: opacity 0.17s;
 }
-.tile.focus { -webkit-transform: scale(1.2); transform: scale(1.2); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34); z-index: 2; }
+.tile.focus { transform: scale(1.2); z-index: 2; }
 .tile.focus::after { opacity: 1; }
 .night .tile { box-shadow: 0 4px 22px rgba(0, 0, 0, 0.3); }
-.night .tile.focus { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6); }
 .more { position: absolute; width: 17px; height: 17px; color: rgba(0, 0, 0, 0.6); }
 .more.back { -webkit-transform: scaleX(-1); transform: scaleX(-1); }
 .night .more { color: rgba(255, 255, 255, 0.8); }
 
-/* MARK: - Drawer: inputs and shortcuts, weather, prices */
+/* MARK: - Drawer: inputs and shortcuts, weather */
 
 .row-title { position: absolute; top: 494px; font-size: 25px; font-weight: 600; color: #6E6E73; white-space: nowrap; }
 .night .row-title { color: rgba(255, 255, 255, 0.7); }
@@ -451,13 +428,12 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   border-radius: 20px;
   text-align: center;
   color: #1D1D1F;
-  -webkit-transition: -webkit-transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.19s, background-color 0.14s;
-  transition: transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.19s, background-color 0.14s;
+  transition: transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), background-color 0.14s;
 }
 .key .sym { position: absolute; left: 50%; top: 33px; width: 34px; height: 34px; margin-left: -17px; }
 .key .label { position: absolute; left: 8px; right: 8px; top: 82px; font-size: 23px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .key.off { color: #8E8E93; }
-.key.focus { background: #F5F5F7; color: #1C1C1E; -webkit-transform: scale(1.07); transform: scale(1.07); box-shadow: 0 16px 34px rgba(0, 0, 0, 0.42); z-index: 2; }
+.key.focus { background: #F5F5F7; color: #1C1C1E; transform: scale(1.07); z-index: 2; }
 .night .key { color: rgba(255, 255, 255, 0.95); }
 .night .key.off { color: rgba(255, 255, 255, 0.42); }
 .night .key.focus { color: #1C1C1E; }
@@ -465,9 +441,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .panel { position: absolute; top: 708px; height: 300px; border-radius: 30px; overflow: hidden; color: #1D1D1F; }
 .night .panel { color: #F5F5F7; }
 .panel .head { position: absolute; left: 34px; top: 30px; font-size: 25px; font-weight: 600; color: #6E6E73; white-space: nowrap; }
-.panel .side { position: absolute; right: 34px; top: 33px; font-size: 21px; font-weight: 500; color: #8E8E93; white-space: nowrap; }
 .night .panel .head { color: rgba(255, 255, 255, 0.7); }
-.night .panel .side { color: rgba(255, 255, 255, 0.6); }
 
 #weather .now { position: absolute; left: 34px; top: 82px; height: 100px; white-space: nowrap; }
 #weather .now .sym { width: 56px; height: 56px; vertical-align: 12px; margin-right: 18px; }
@@ -494,17 +468,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .night #weather .range, .night #weather .extra, .night #weather .hour .t, .night #weather .hour .low, .night #weather .sun { color: rgba(255, 255, 255, 0.68); }
 .night #weather .split { background: rgba(255, 255, 255, 0.14); }
 
-#prices .coin { position: absolute; left: 34px; right: 34px; height: 40px; font-size: 29px; font-weight: 500; white-space: nowrap; }
-#prices .coin svg { position: absolute; left: 2px; top: 6px; width: 26px; height: 26px; fill: #6E6E73; }
-#prices .coin .n { position: absolute; left: 50px; top: 0; }
-#prices .coin .p { position: absolute; right: 128px; top: 1px; font-size: 26px; -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
-#prices .coin .c { position: absolute; right: 0; top: 2px; width: 108px; height: 34px; line-height: 34px; border-radius: 17px; text-align: center; font-size: 21px; font-weight: 600; -webkit-font-feature-settings: 'tnum'; font-feature-settings: 'tnum'; }
-#prices .up { color: #248A3D; background: rgba(36, 138, 61, 0.2); }
-#prices .down { color: #D70015; background: rgba(215, 0, 21, 0.2); }
-.night #prices .coin svg { fill: rgba(255, 255, 255, 0.8); }
-.night #prices .up { color: #30D158; background: rgba(48, 209, 88, 0.2); }
-.night #prices .down { color: #FF453A; background: rgba(255, 69, 58, 0.2); }
-
 /* MARK: - Sheets over the home screen: All Apps, Settings, Shelf, Language, About */
 
 .sheet {
@@ -530,16 +493,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   width: 300px;
   height: 169px;
   border-radius: 22px;
-  overflow: hidden;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08);
-  -webkit-transition: -webkit-transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.19s;
-  transition: transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2), box-shadow 0.19s;
+  transition: transform 0.19s cubic-bezier(0.2, 0.9, 0.3, 1.2);
 }
 .cell .face img { position: absolute; left: 50%; top: 50%; max-width: 70%; max-height: 60%; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); }
 .cell .face img.logo { width: 64%; height: 46%; max-width: none; max-height: none; object-fit: contain; }
 .cell .face .word { position: absolute; left: 6%; right: 6%; top: 50%; margin-top: -22px; height: 44px; line-height: 44px; text-align: center; font-size: 32px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #FFF; }
 .cell .label { position: absolute; left: 0; right: 0; top: 186px; text-align: center; font-size: 24px; font-weight: 500; color: rgba(255, 255, 255, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cell.focus .face { -webkit-transform: scale(1.08); transform: scale(1.08); box-shadow: 0 16px 34px rgba(0, 0, 0, 0.55), inset 0 0 0 2px rgba(255, 255, 255, 0.4); }
+.cell.focus .face { transform: scale(1.08); }
 .cell.focus .label { color: #FFF; }
 
 #settings .box, #shelfedit .box, #langpick .box, #citypick .box, #keypick .box, #about .box {
@@ -661,82 +622,5 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 #toast.on { opacity: 1; -webkit-transform: translate(-50%, 0); transform: translate(-50%, 0); }
 
-/* The Magic Remote's pointer: no text selection, no outlines. */
+/* A mouse: no text selection, no outlines. */
 * { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
-
-/* Tizen 2 and 1 GB TVs (see tv.js): no shadows or animations; their GPUs can't keep up while the focus moves. */
-.lite * { box-shadow: none !important; -webkit-transition: none !important; transition: none !important; }
-/* webOS 3 (see tv.js): each tile and pick is its own compositor layer, so a move re-rasterizes almost nothing and what
-   moves is a transform. Measured on a 4K UH6150 (installed at 1280x720, which drew the same pixels faster): 31-43 ms
-   from key to screen along the apps (91 before), 67-93 ms along 10 picks, 60 fps at rest. Only the focused app keeps
-   its shadow; a slow zoom on the photo was left out (30 fps even at rest). */
-.layered .tile { will-change: transform; }
-/* The picks' photos are layers of a fixed size (the poster's 320 px, the backdrop's 1040 px) that the card only clips:
-   a card that changes width no longer re-rasterizes its photo at 4K (3.5 s of raster in 6 moves, then 1.2 s). The
-   row slides as one layer; the grey behind the photos and the edge glow went, since they were repainted at each move. */
-.layered #cards { will-change: transform; }
-.layered .card .layer { width: 320px; will-change: transform; }
-.layered .card .back { width: 1040px; }
-.layered .card .img { background-color: transparent; box-shadow: none !important; }
-.layered .card .img::after { display: none; }
-.layered .tile { -webkit-transition: -webkit-transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15) !important; transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15) !important; }
-.layered .card { -webkit-transition: -webkit-transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15) !important; transition: transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.15) !important; }
-.layered #cards {
-  -webkit-transition: -webkit-transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) !important;
-  transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) !important;
-}
-.layered .card .back { -webkit-transition: opacity 0.45s !important; transition: opacity 0.45s !important; }
-.layered #sky canvas { -webkit-transition: opacity 0.8s !important; transition: opacity 0.8s !important; }
-.layered .tile.focus { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34) !important; }
-.layered .night .tile.focus { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6) !important; }
-
-/* Samsungs up to 2 GB (see tv.js): the parts that move lose their soft shadows, which the TV repainted on every frame of
-   a move, and what slides is a layer from the start, so a move starts at once. */
-.flat .tab, .flat .card .img, .flat .tile, .flat .key { box-shadow: none !important; }
-.flat .cell.focus .face { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.4) !important; }
-.flat #home, .flat #drawer, .flat #cards, .flat .card, .flat #tiles, .flat .tile { will-change: transform; }
-.flat #top { will-change: opacity; }
-
-/*
- * MARK: - Right to left (Arabic)
- * home.js puts what it places (shelf, cards, drawer, buttons) at distances from the start edge, which is the right one
- * here; this mirrors the rest. Arabic letters join, so no letter spacing; the font needs Arabic letters, which Inter
- * lacks, so the TV's own Arabic font takes over for them.
- */
-.rtl #cards, .rtl #tiles { width: 1920px; }
-.rtl * { letter-spacing: 0 !important; }
-body.rtl { font-family: 'Inter', 'Noto Sans Arabic', 'SamsungOne', 'Segoe UI', Tahoma, Arial, sans-serif; }
-
-.rtl #title { left: auto; right: 76px; }
-.rtl #tabs { left: auto; right: 54px; }
-.rtl .tab { margin-right: 0; margin-left: 4px; }
-.rtl #quotes .q { margin-left: 0; margin-right: 24px; }
-.rtl #quotes svg { margin-right: 0; margin-left: 6px; }
-.rtl .round.last .tip { left: -10px; right: auto; margin-left: 0; text-align: left; }
-.rtl .card .name, .rtl .card .meta { left: auto; right: 0; }
-.rtl #clock { left: auto; right: 76px; }
-
-.rtl .panel .head { left: auto; right: 34px; }
-.rtl .panel .side { right: auto; left: 34px; }
-.rtl #weather .now, .rtl #weather .cond, .rtl #weather .extra, .rtl #weather .range { left: auto; right: 34px; }
-.rtl #weather .now .sym { margin-right: 0; margin-left: 18px; }
-.rtl #weather .split { left: auto; right: 391px; }
-.rtl #weather .hours { left: 30px; right: 422px; }
-.rtl #weather .hour .low { margin-left: 0; margin-right: 6px; }
-.rtl #weather .sun { left: auto; right: 422px; }
-.rtl #weather .sun .sym { margin-right: 0; margin-left: 10px; }
-.rtl #weather .sun span { margin-right: 0; margin-left: 36px; }
-.rtl #prices .coin svg { left: auto; right: 2px; }
-.rtl #prices .coin .n { left: auto; right: 50px; }
-.rtl #prices .coin .p { right: auto; left: 128px; }
-.rtl #prices .coin .c { right: auto; left: 0; }
-
-.rtl .box .title .sym { margin-right: 0; margin-left: 14px; }
-.rtl .box .row .value { right: auto; left: 24px; }
-.rtl .toggle { right: auto; left: 24px; }
-.rtl .toggle::after { left: auto; right: 4px; }
-.rtl .toggle.on::after { -webkit-transform: translateX(-34px); transform: translateX(-34px); }
-.rtl #saver .clock { left: auto; right: 80px; }
-.rtl #ambient .clock { left: auto; right: 96px; }
-.rtl #ambient .date { left: auto; right: 108px; }
-.rtl #ambient .side { right: auto; left: 108px; text-align: left; }

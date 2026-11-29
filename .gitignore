@@ -1,18 +1,9 @@
-# Your settings and signing key stay on your machine
+# Your settings stay on your machine
 config.properties
-*.keystore
-*.idsig
-# An LG TV's app list and icons (webos/apps.py)
-webos-apps.local.json
-webos-icons.local/
 
 # Build output
 linux/electron/node_modules/
 out/
-*.apk
-*.ipk
-!docs/webos/FreeMyTV-webos-*.ipk
-*.wgt
 __pycache__/
 
 # macOS

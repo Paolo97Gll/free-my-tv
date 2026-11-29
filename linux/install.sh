@@ -206,7 +206,7 @@ do_install() {
   (cd linux/electron && { npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund; })
 
   local exec_line="\"$ROOT/linux/electron/node_modules/.bin/electron\" \"$ROOT/linux/electron\""
-  sed -e "s#@EXEC@#$exec_line#" -e "s#@ICON@#$ROOT/tizen/icon.png#" linux/freemytv.desktop > "$tmp/freemytv.desktop"
+  sed -e "s#@EXEC@#$exec_line#" -e "s#@ICON@#$ROOT/linux/icon.png#" linux/freemytv.desktop > "$tmp/freemytv.desktop"
   put "$tmp/freemytv.desktop" "$AUTOSTART"
   put "$tmp/freemytv.desktop" "$APPS_DIR/freemytv.desktop"
 

@@ -12,14 +12,20 @@
  *
  * The ridges, the clouds' washes, the drops on the glass and the lightning follow Weatherglass TV's InkSky (Android).
  * Copyright (c) 2026 Faizal Djulianto (Weatherglass TV modifications), MIT; drawn again here for the web.
+ * The rest comes from Free My TV (github.com/simbasjungles/free-my-tv), MIT.
  *
- * How: a scene is drawn once into canvases, then moved only by CSS animations of transform and opacity, which the TV's
- * compositor runs without the page drawing a frame. Every animation is set from the wall clock, so two scenes built
- * minutes apart have their clouds in the same place. As the sun climbs or sinks, the next scene (half a degree on)
- * fades in over the last for as long as the step really takes, so the sky never stands still. A new weather fades in
- * over a few seconds. TVs that need it lighter (`lite` and `flat` in tv.js) get the same scenes standing still, at
- * half size. The weather code is Open-Meteo's (WMO), from the forecast data.js already fetches; the sun, the moon,
- * the stars and the planets are worked out here: no other request. Plain ES5, as the rest of web/.
+ * How, light on a small PC's GPU: a scene is built once as a tree of nodes (sprites drawn once into small offscreen
+ * canvases, groups, tiles), with animations of position, rotation, scale and opacity on them. One renderer draws the
+ * tree into a single <canvas> at a reduced size (QUALITY), which CSS scales up to the stage: the compositor sees one
+ * layer, not dozens at the screen's full size. Each moving thing updates at the frame rate it needs (clouds a few times
+ * a second, rain up to FPS_MAX), on a shared grid of rates so they update together, and a frame redraws only the places
+ * that changed; runs of things that never move are drawn as one picture. It stops when nothing moves, while the page
+ * is hidden, or with Motion off, and slows under the drawer and the sheets. The still field of stars is cached and
+ * turned again every few seconds.
+ * Every animation is set from the wall clock, so two scenes built minutes apart have their clouds in the same place.
+ * As the sun climbs or sinks, the next scene (half a degree on) fades in over the last in a few seconds. The weather
+ * code is Open-Meteo's (WMO), from the forecast data.js already fetches; the sun, the moon, the stars and the planets
+ * are worked out here: no other request.
  */
 var Sky = (function () {
   'use strict';
@@ -29,9 +35,15 @@ var Sky = (function () {
   var FAR = 28, MID = 80, NEAR = 140;   // how far (px) each depth moves between the first and the last app of the shelf
   var RAD = Math.PI / 180;
 
-  var weak = /\b(lite|flat)\b/.test(document.documentElement.className);
-  var K = weak ? 0.5 : 1;   // canvas pixels per stage pixel
-  var still = weak;         // the scene being built stands still (a weak TV, or Home Settings > Motion off)
+  // The canvas's width in device pixels, at most: the sky is soft (mist, washes, haze), so a 4K screen gets it scaled
+  // up from here. config.properties' sky_quality: low, normal or high.
+  var QUALITY = {low: 960, normal: 1280, high: 1920};
+  var FPS_MAX = 30;          // frames a second, at most, for the fastest things (rain, snow)
+  var STEP = 2;              // stage px a moving thing may go between two frames: sets each one's frame rate
+  var CACHE_EVERY = 4000;    // ms between two turns of the cached star field (0.017° of sky: under a pixel)
+
+  var K = 2 / 3;             // canvas pixels per stage pixel, for the scene being built (the renderer's scale)
+  var still = false;         // the scene being built stands still (Home Settings > Motion off)
 
   // MARK: - Colors and small helpers
 
@@ -64,6 +76,37 @@ var Sky = (function () {
     };
   }
 
+  // MARK: - Scene nodes
+
+  /*
+   * A scene is a tree of plain objects shaped like the few DOM calls the builders below make (appendChild, style.left,
+   * style.opacity, style.transform...), and offscreen canvases as its leaves. compile() turns it into numbers once, and
+   * the renderer draws it. Nothing of it is ever in the page.
+   */
+  function Node(className) {
+    this.className = className;
+    this.style = {};
+    this.children = [];
+    this.attrs = {};
+  }
+  Node.prototype.appendChild = function (c) { this.children.push(c); return c; };
+  Node.prototype.insertBefore = function (c, before) {
+    var i = this.children.indexOf(before);
+    if (i < 0) this.children.push(c); else this.children.splice(i, 0, c);
+    return c;
+  };
+  Node.prototype.setAttribute = function (k, v) { this.attrs[k] = v; };
+
+  // What each kind of node is unless its style says otherwise (the stage's px): position, size, opacity, clipping.
+  var CLASSES = {
+    'wsky-scene': {w: W, h: H}, 'wsky-depth': {w: W, h: H}, 'wsky-part': {w: W, h: H},
+    'wsky-strike': {w: W, h: H, opacity: 0},
+    'wsky-runner': {w: 80, h: 560, clip: true},
+    'wsky-snow': {x: -200, w: 2500, h: H, clip: true},
+    'wsky-rain': {x: -200, w: 2500, h: H, clip: true, origin0: true},
+    'wsky-sheet': {y: -540, w: 2500, h: 1620}
+  };
+
   /** A canvas of w x h stage pixels (drawn at `res` x K), placed at x, y. */
   function canvas(w, h, x, y, res) {
     var r = K * (res || 1), c = document.createElement('canvas');
@@ -74,13 +117,12 @@ var Sky = (function () {
     c.style.left = (x || 0) + 'px';
     c.style.top = (y || 0) + 'px';
     var ctx = c.getContext('2d');
-    ctx.scale(r, r);
+    ctx.scale(c.width / w, c.height / h);
     return {el: c, ctx: ctx};
   }
 
   function div(className, parent) {
-    var d = document.createElement('div');
-    d.className = className;
+    var d = new Node(className);
     if (parent) parent.appendChild(d);
     return d;
   }
@@ -92,12 +134,20 @@ var Sky = (function () {
     return d;
   }
 
+  /** A sprite (a canvas from canvas()) placed in `parent`, at its own size unless its style says another. */
   function image(src, className, parent) {
-    var img = document.createElement('img');
-    img.src = src;
-    img.className = className;
-    parent.appendChild(img);
-    return img;
+    var n = div(className, parent);
+    n.img = src;
+    return n;
+  }
+
+  /** A round soft dot (a star that twinkles, a firefly) as a sprite: color stops [[at, css]] out from its middle. */
+  function dot(size, stops) {
+    var c = canvas(size, size), g = c.ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
+    c.ctx.fillStyle = g;
+    c.ctx.fillRect(0, 0, size, size);
+    return c.el;
   }
 
   function circle(ctx, x, y, r) {
@@ -130,50 +180,73 @@ var Sky = (function () {
 
   // MARK: - Animations, from the wall clock
 
-  var rules = [], uid = 0;
+  /** "transform: translate3d(1px,2px,0) rotate(3deg)" or "opacity: 0.5" → {transform: [[op, a, b]...]} or {opacity}. */
+  function parseDecls(text) {
+    var out = {}, parts = text.split(/;\s*/);
+    for (var i = 0; i < parts.length; i++) {
+      var m = /^\s*(-webkit-)?(transform|opacity)\s*:\s*(.*?)\s*$/.exec(parts[i]);
+      if (!m) continue;
+      out[m[2]] = m[2] === 'opacity' ? parseFloat(m[3]) : parseTransform(m[3]);
+    }
+    return out;
+  }
 
-  function decl(text) {   // transform needs its -webkit- twin on older Chromiums
-    return /^transform:/.test(text) ? '-webkit-' + text + '; ' + text : text;
+  function parseTransform(text) {
+    var ops = [], re = /(\w+)\(([^)]*)\)/g, m;
+    while ((m = re.exec(text || ''))) {
+      var a = m[2].split(','), x = parseFloat(a[0]) || 0, y = a.length > 1 ? parseFloat(a[1]) || 0 : 0;
+      if (m[1] === 'translate3d' || m[1] === 'translate') ops.push(['t', x, y]);
+      else if (m[1] === 'translateX') ops.push(['t', x, 0]);
+      else if (m[1] === 'translateY') ops.push(['t', 0, x]);
+      else if (m[1] === 'rotate') ops.push(['r', x * RAD, 0]);
+      else if (m[1] === 'scaleY') ops.push(['s', 1, x]);
+      else if (m[1] === 'scaleX') ops.push(['s', x, 1]);
+      else if (m[1] === 'scale') ops.push(['s', x, a.length > 1 ? y : x]);
+      else if (m[1] === 'skewX') ops.push(['k', Math.tan(x * RAD), 0]);
+    }
+    return ops;
+  }
+
+  /**
+   * An animation on a node: tracks of keyframes per property ({opacity: [[at 0..1, value]...], transform: [...]}),
+   * one cycle of `cycle` seconds placed by the wall clock plus `phase` (0..1). `alternate`: there and back, eased.
+   */
+  function animate(el, tracks, seconds, phase, alternate) {
+    el.anim = {tracks: tracks, seconds: seconds, cycle: alternate ? seconds * 2 : seconds, phase: phase || 0, alternate: !!alternate};
   }
 
   /**
    * Moves an element between two states, `seconds` each way (`alternate`: there and back, eased; else round and round,
-   * linear), at the point of its cycle the wall clock says plus `phase` (0..1). A still TV keeps it at `rest`.
+   * linear), at the point of its cycle the wall clock says plus `phase` (0..1). A still scene keeps it at `rest`.
    */
   function move(el, from, to, seconds, phase, alternate, rest) {
-    var name = 'wsky' + (++uid);
-    rules.push('@-webkit-keyframes ' + name + ' { from { ' + decl(from) + ' } to { ' + decl(to) + ' } }');
-    rules.push('@keyframes ' + name + ' { from { ' + decl(from) + ' } to { ' + decl(to) + ' } }');
     var still0 = rest === undefined ? from : rest;
     if (/^transform:/.test(still0)) transform(el, still0.slice(10)); else el.style.opacity = still0.replace(/^opacity:\s*/, '');
     if (still) return;
-    clocked(el, name, seconds, phase, alternate);
+    var a = parseDecls(from), b = parseDecls(to), tracks = {};
+    for (var k in a) if (a.hasOwnProperty(k) && b.hasOwnProperty(k)) tracks[k] = [[0, a[k]], [1, b[k]]];
+    animate(el, tracks, seconds, phase, alternate);
   }
 
-  /** A CSS animation through several keyframes ([percent, declarations]), round and round, from the wall clock. */
+  /** An animation through several keyframes ([percent, declarations]), round and round, from the wall clock. */
   function frames(el, steps, seconds, phase) {
     if (still) return;
-    var name = 'wsky' + (++uid), body = '';
+    var tracks = {};
     for (var i = 0; i < steps.length; i++) {
-      var parts = steps[i][1].split('; '), d = [];
-      for (var j = 0; j < parts.length; j++) d.push(decl(parts[j]));
-      body += steps[i][0] + '% { ' + d.join('; ') + ' } ';
+      var d = parseDecls(steps[i][1]);
+      for (var k in d) if (d.hasOwnProperty(k)) (tracks[k] = tracks[k] || []).push([steps[i][0] / 100, d[k]]);
     }
-    rules.push('@-webkit-keyframes ' + name + ' { ' + body + '}');
-    rules.push('@keyframes ' + name + ' { ' + body + '}');
-    clocked(el, name, seconds, phase, false);
+    animate(el, tracks, seconds, phase, false);
   }
 
-  function clocked(el, name, seconds, phase, alternate) {
-    var cycle = alternate ? seconds * 2 : seconds, at = Date.now() / 1000 / cycle + (phase || 0);
-    var v = name + ' ' + seconds + 's ' + (alternate ? 'ease-in-out infinite alternate' : 'linear infinite') + ' '
-        + (-(at - Math.floor(at)) * cycle).toFixed(3) + 's';
-    el.style.webkitAnimation = v;
-    el.style.animation = v;
+  // A lightning strike: dark, the flash, a flicker, a second flash, dark again (WeatherSky's flash()).
+  var FLASH = [[0, 0], [0.86, 0], [0.87, 1], [0.88, 0.1], [0.895, 0.7], [0.92, 0], [1, 0]];
+
+  function clocked(el, name, seconds, phase) {
+    if (name === 'wsky-flash') animate(el, {opacity: FLASH}, seconds, phase, false);
   }
 
   function transform(el, value) {
-    el.style.webkitTransform = value;
     el.style.transform = value;
   }
 
@@ -229,7 +302,7 @@ var Sky = (function () {
    */
 
   var SIDEREAL = 86164.0905;   // seconds in a turn of the sky
-  var HORIZON = 640, POLE_X = 900;   // where the horizon lies on the screen (behind the ridges), and the pole's x
+  var HORIZON = 790, POLE_X = 900;   // where the horizon lies on the screen (behind the ridges), and the pole's x
 
   /** Local sidereal time (degrees) for a moment and a longitude. */
   function siderealDeg(ms, lon) {
@@ -334,9 +407,8 @@ var Sky = (function () {
     }
 
     // Above the horizon only: everything below it fades out under the ridges
-    var view = div('wsky-part', parent), fade = '#000 ' + (HORIZON - 90) + 'px, rgba(0,0,0,0) ' + HORIZON + 'px';
-    view.style.webkitMaskImage = '-webkit-linear-gradient(top, ' + fade + ')';
-    view.style.maskImage = 'linear-gradient(' + fade + ')';
+    var view = div('wsky-part', parent);
+    view.mask = [HORIZON - 90, HORIZON];
     var heaven = div('wsky-heaven', view);
     heaven.style.left = (POLE_X - R) + 'px';
     heaven.style.top = (py - R) + 'px';
@@ -383,15 +455,20 @@ var Sky = (function () {
       sx.fill();
     }
     heaven.appendChild(sky.el);
+    // What twinkles and flashes by turns with the sky too, but apart from the still field (which is cached), clipped
+    // above the horizon instead of faded into it.
+    var sparks = div('wsky-part', parent), sparkle = div('wsky-heaven', sparks);
+    sparks.clipH = HORIZON - 60;
+    sparkle.style.left = heaven.style.left;
+    sparkle.style.top = heaven.style.top;
+    sparkle.style.width = sparkle.style.height = heaven.style.width;
     var rnd = random(13);
     for (i = 0; i < twinkle.length; i++) {
-      var t = twinkle[i], dot = div('wsky-star', heaven);
-      dot.style.left = (t[0] - t[2] * 1.6) + 'px';
-      dot.style.top = (t[1] - t[2] * 1.6) + 'px';
-      dot.style.width = dot.style.height = t[2] * 3.2 + 'px';
-      dot.style.background = '-webkit-radial-gradient(' + css(t[3]) + ' 30%, ' + css(t[3], 0) + ' 70%)';
-      dot.style.background = 'radial-gradient(' + css(t[3]) + ' 30%, ' + css(t[3], 0) + ' 70%)';
-      move(dot, 'opacity: 0.15', 'opacity: 0.85', 1.2 + rnd() * 1.8, rnd(), true, 'opacity: 0.5');
+      var t = twinkle[i], twin = image(dot(t[2] * 3.2, [[0, css(t[3])], [0.3, css(t[3])], [0.7, css(t[3], 0)], [1, css(t[3], 0)]]), 'wsky-star', sparkle);
+      twin.style.left = (t[0] - t[2] * 1.6) + 'px';
+      twin.style.top = (t[1] - t[2] * 1.6) + 'px';
+      twin.style.width = twin.style.height = t[2] * 3.2 + 'px';
+      move(twin, 'opacity: 0.15', 'opacity: 0.85', 1.2 + rnd() * 1.8, rnd(), true, 'opacity: 0.5');
     }
 
     // The planets: steady points, bright as they are tonight
@@ -412,6 +489,8 @@ var Sky = (function () {
 
     // The sky turns about the pole, one turn per sidereal day, from where it stands now
     move(heaven, 'transform: rotate(0deg)', 'transform: rotate(' + (north ? -360 : 360) + 'deg)', SIDEREAL, -(o.now / 1000 / SIDEREAL), false,
+        'transform: rotate(0deg)');
+    move(sparkle, 'transform: rotate(0deg)', 'transform: rotate(' + (north ? -360 : 360) + 'deg)', SIDEREAL, -(o.now / 1000 / SIDEREAL), false,
         'transform: rotate(0deg)');
 
     // Shooting stars, now and then (more around a shower's peak), in the part of the sky above the horizon
@@ -434,7 +513,7 @@ var Sky = (function () {
       sk.closePath();
       sk.fill();
       streak.el.style.opacity = 0;
-      view.appendChild(streak.el);
+      sparks.appendChild(streak.el);
       var dx = Math.cos(angle * RAD) * 240, dy = Math.sin(angle * RAD) * 240;
       var start = 'translate3d(' + x0 + 'px,' + y0 + 'px,0) rotate(' + angle + 'deg)';
       var end = 'translate3d(' + Math.round(x0 + dx) + 'px,' + Math.round(y0 + dy) + 'px,0) rotate(' + angle + 'deg)';
@@ -506,16 +585,16 @@ var Sky = (function () {
   }
 
   /** Where the sun (or the moon) stands on the screen for its height: low ones behind the ridges. */
-  function sunY(elev) { return clamp(585 - elev * 6.5, 100, 700); }
+  function sunY(elev) { return clamp(765 - elev * 7.4, 100, 830); }
 
   /** The mist: long soft streaks of one color. */
   function mist(color) {
     var m = canvas(2600, 260), rnd = random(7);
     for (var i = 0; i < 18; i++) {
-      var a = 0.45 + rnd() * 0.4, cx = rnd() * 2600, cy = 110 + rnd() * 50, rx = 180 + rnd() * 260, ry = 34 + rnd() * 36;
+      var a = 0.45 + rnd() * 0.4, cx = rnd() * 2600, cy = 110 + rnd() * 50, rx = 180 + rnd() * 260, ry = 26 + rnd() * 26;
       softOval(m.ctx, cx, cy, rx, ry, 40, color, a);
     }
-    return m.el.toDataURL();
+    return m.el;
   }
 
   /** A tile of rain streaks, seamless top to bottom. */
@@ -533,7 +612,7 @@ var Sky = (function () {
       }
     }
     ctx.stroke();
-    return t.el.toDataURL();
+    return t.el;
   }
 
   /** Rain falling on the slant: a tile scrolled down inside a skewed layer, near and far. */
@@ -541,7 +620,7 @@ var Sky = (function () {
     for (var k = 0; k < 2; k++) {
       var slant = div('wsky-rain', layer), sheet = div('wsky-sheet', slant), near = k === 1;
       transform(slant, 'skewX(' + -slantDeg + 'deg)');
-      sheet.style.backgroundImage = 'url(' + rainTile(near, counts[k], colors[k], widths[k]) + ')';
+      sheet.tile = rainTile(near, counts[k], colors[k], widths[k]);
       var speed = (near ? 2600 : 1600) * (heavy ? 1.25 : 1);
       move(sheet, 'transform: translate3d(0,0,0)', 'transform: translate3d(0,540px,0)', Math.round(540 / speed * 1000) / 1000, k * 0.37);
     }
@@ -559,7 +638,7 @@ var Sky = (function () {
         ctx.fillRect(x - r, y + dy - r, r * 2, r * 2);
       }
     }
-    return t.el.toDataURL();
+    return t.el;
   }
 
   /** Snow: three depths of flakes, falling slowly and swaying from side to side, the near ones bigger and faster. */
@@ -568,7 +647,7 @@ var Sky = (function () {
     var depths = [[61, 70, 1.2, 2.4, 45, 18, 7], [62, 40, 2, 3.6, 75, 30, 5], [63, 18, 3.5, 6, 120, 45, 4]];
     for (var i = 0; i < 3; i++) {
       var d = depths[i], sway = div('wsky-snow', layer), sheet = div('wsky-sheet', sway);
-      sheet.style.backgroundImage = 'url(' + snowTile(d[0], d[1], d[2], d[3] * 1.25, color, alpha, blend(0xFF7A8699, 0xFF1A2232, n)) + ')';
+      sheet.tile = snowTile(d[0], d[1], d[2], d[3] * 1.25, color, alpha, blend(0xFF7A8699, 0xFF1A2232, n));
       move(sheet, 'transform: translate3d(0,0,0)', 'transform: translate3d(0,540px,0)', Math.round(540 / d[4] * 100) / 100, i * 0.29);
       move(sway, 'transform: translate3d(' + -d[5] + 'px,0,0)', 'transform: translate3d(' + d[5] + 'px,0,0)', d[6], i * 0.37, true,
           'transform: translate3d(0,0,0)');
@@ -577,11 +656,11 @@ var Sky = (function () {
 
   /** Lightning: two strikes in turn, each lighting the whole sky (that stays put) with its bolt in the middle depth. */
   function lightning(scene, before, mid) {
-    var bolts = [[1180, -20, [150, 0, 118, 150, 162, 160, 96, 330, 140, 338, 60, 560], [118, 150, 70, 230]],
-      [330, -10, [110, 0, 84, 120, 122, 128, 70, 270, 104, 276, 40, 440], null]];
+    var bolts = [[1180, -20, [150, 0, 118, 188, 162, 200, 96, 413, 140, 423, 60, 700], [118, 188, 70, 288]],
+      [330, -10, [110, 0, 84, 198, 122, 211, 70, 446, 104, 455, 40, 726], null]];
     for (var b = 0; b < 2; b++) {
       var flash = div('wsky-strike', null), strike = div('wsky-strike', mid), bolt = canvas(W, H), bx = bolt.ctx;
-      flash.style.background = css(0xFFE8EEFF, 0.5);
+      flash.fill = css(0xFFE8EEFF, 0.5);
       scene.insertBefore(flash, before);
       var at = bolts[b], pts = at[2];
       bx.translate(at[0], at[1]);
@@ -656,6 +735,7 @@ var Sky = (function () {
   /** A falling thing (a petal, a leaf): from above the screen to below it, drifting with the wind and turning. */
   function falling(layer, art, w, h, x0, seconds, phase, drift, spin) {
     var img = image(art, 'wsky-cloud', layer), steps = [], n = 8;
+    img.particle = true;
     img.style.width = w + 'px';
     img.style.height = h + 'px';
     for (var i = 0; i <= n; i++) {
@@ -678,7 +758,7 @@ var Sky = (function () {
     circle(x, 0, 0, 1);
     x.fill();
     x.restore();
-    return c.el.toDataURL();
+    return c.el;
   }
 
   function leafArt(rnd) {
@@ -697,7 +777,7 @@ var Sky = (function () {
     x.moveTo(3, 11);
     x.lineTo(33, 11);
     x.stroke();
-    return c.el.toDataURL();
+    return c.el;
   }
 
   /** Frost growing in from the glass's corners: a white haze and fine crystals, stronger on a day that is below zero. */
@@ -740,7 +820,7 @@ var Sky = (function () {
     var rnd = random(53), light = blend(haze, 0xFFFFFFFF, 0.5);
     for (var i = 0; i < 4; i++) {
       // A strip of short, soft, flattened glints of light, scattered along the far crests
-      var h = 24, y = 488 + i * 17 + rnd() * 8, strip = canvas(2400, h, -240, y), sx = strip.ctx;
+      var h = 24, y = 706 + i * 13 + rnd() * 8, strip = canvas(2400, h, -240, y), sx = strip.ctx;
       for (var k = 0; k < 70; k++) {
         var rx = 30 + rnd() * 110, ry = 1.2 + rnd() * 2.2;
         softOval(sx, rnd() * 2400, h / 2 + (rnd() - 0.5) * 8, rx, ry, 3 + ry, light, (0.18 + rnd() * 0.2) * strength);
@@ -783,13 +863,13 @@ var Sky = (function () {
       }
       // Fireflies: summer, once the dusk has come, low over the ground, drifting and blinking each at its own pace
       var flies = Math.round(22 * w[2] * amp * smooth((n - 0.25) / 0.35));
+      var firefly = flies > 0 ? dot(22, [[0, css(0xFFFAFFD0)], [0.1, css(0xFFFAFFD0)], [0.22, css(0xFFE0F58A, 0.7)], [0.45, css(0xFFD8F07A, 0.18)], [0.7, css(0xFFD8F07A, 0)], [1, css(0xFFD8F07A, 0)]]) : null;
       for (i = 0; i < flies; i++) {
-        var fly = div('wsky-star', near), fx = 80 + rnd() * 1760, fy = 560 + rnd() * 380, dx = 30 + rnd() * 50, dy = 15 + rnd() * 30;
+        var fly = image(firefly, 'wsky-star', near), fx = 80 + rnd() * 1760, fy = 720 + rnd() * 270, dx = 30 + rnd() * 50, dy = 15 + rnd() * 30;
+        fly.particle = true;
         fly.style.left = fx + 'px';
         fly.style.top = fy + 'px';
         fly.style.width = fly.style.height = '22px';
-        fly.style.background = '-webkit-radial-gradient(' + css(0xFFFAFFD0) + ' 10%, ' + css(0xFFE0F58A, 0.7) + ' 22%, ' + css(0xFFD8F07A, 0.18) + ' 45%, ' + css(0xFFD8F07A, 0) + ' 70%)';
-        fly.style.background = 'radial-gradient(' + css(0xFFFAFFD0) + ' 10%, ' + css(0xFFE0F58A, 0.7) + ' 22%, ' + css(0xFFD8F07A, 0.18) + ' 45%, ' + css(0xFFD8F07A, 0) + ' 70%)';
         frames(fly, [[0, 'opacity: 0; transform: translate3d(0,0,0)'], [12, 'opacity: 1'], [30, 'opacity: 0.15'],
           [45, 'opacity: 0.9; transform: translate3d(' + dx + 'px,' + -dy + 'px,0)'], [60, 'opacity: 0'],
           [100, 'opacity: 0; transform: translate3d(' + Math.round(dx * 0.4) + 'px,' + dy + 'px,0)']], 4 + rnd() * 5, rnd());
@@ -805,16 +885,16 @@ var Sky = (function () {
   // MARK: - Mountains (InkSky)
 
   // Ridges far to near: base line, height, wave, phase; everything above TOP is sky.
-  var RIDGES = [[600, 95, 0.0024, 0.4], [660, 115, 0.0030, 2.1], [730, 135, 0.0036, 4.0], [810, 150, 0.0042, 1.2],
-    [890, 160, 0.0048, 3.3], [970, 165, 0.0054, 5.1]];
-  var TOP = 400, MARGIN = 160, RES = [0.5, 0.75, 1];   // the far ridges sit in mist: drawn smaller, scaled up
+  var RIDGES = [[792, 57, 0.0024, 0.4], [828, 69, 0.0030, 2.1], [870, 81, 0.0036, 4.0], [918, 90, 0.0042, 1.2],
+    [966, 96, 0.0048, 3.3], [1014, 99, 0.0054, 5.1]];
+  var TOP = 650, MARGIN = 160, RES = [0.5, 0.75, 1];   // the far ridges sit in mist: drawn smaller, scaled up
   // Soft cloud washes: overlapping ellipses [x, y, rx, ry, opacity] in an 1100 x 300 box.
   var WASHES = [[[560, 150, 420, 70, 0.55], [520, 140, 300, 52, 0.95], [700, 160, 240, 44, 0.85], [330, 168, 200, 34, 0.7]],
     [[540, 150, 400, 64, 0.55], [460, 150, 280, 48, 0.9], [680, 140, 260, 56, 0.95]],
     [[560, 155, 440, 72, 0.5], [600, 145, 320, 54, 0.95], [380, 165, 180, 34, 0.75]]];
   // Partly cloudy keeps one composition (upper left, right of the sun, two faint ones): x, y, size, opacity.
-  var ANCHORS = [[-260, 10, 1.15, 1], [930, 190, 1.25, 1], [1250, -60, 0.8, 0.7], [380, 330, 0.9, 0.55]];
-  var CLOUD_Y = [20, 230, 120, 420, 20, 300, 160, 380];
+  var ANCHORS = [[-260, 20, 1.15, 1], [930, 240, 1.25, 1], [1250, -40, 0.8, 0.7], [380, 410, 0.9, 0.55]];
+  var CLOUD_Y = [30, 280, 150, 500, 30, 360, 200, 460];
 
   var inkClouds = (function () {   // each drifting cloud's height, length, thickness, crossing time and start
     var r = random(5), out = [];
@@ -847,7 +927,7 @@ var Sky = (function () {
       var e = WASHES[shape][i];
       softOval(c.ctx, e[0], e[1], e[2], e[3], 60, opaque(tone), e[4] * fade);
     }
-    return c.el.toDataURL();
+    return c.el;
   }
 
   /** One drop, drawn once: a clear body darker at the top and lighter at the bottom, a shadow edge, a highlight. */
@@ -928,6 +1008,24 @@ var Sky = (function () {
       move(trail.el, 'transform: translate3d(0,520px,0)', 'transform: translate3d(0,-960px,0)', dur, rn.ph, false,
           'transform: translate3d(0,' + Math.round(520 - rn.ph * 1480) + 'px,0)');
     }
+  }
+
+  var CLOCK_Y = 400, CLOCK_LIGHT_BELOW = 0.2;   // the clock's middle on the stage; under this sky luminance its text is light
+
+  /** The sky's color at height y: the base gradient (zenith, halfway down, horizon at HORIZON). */
+  function skyAt(l, y) {
+    var t = clamp(y / HORIZON, 0, 1);
+    return t < 0.55 ? blend(l.zenith, l.mid, t / 0.55) : blend(l.mid, l.horizon, (t - 0.55) / 0.45);
+  }
+
+  /** Relative luminance (0 black to 1 white, linear light): around 0.2, white and dark text read about equally well. */
+  function luminance(c) {
+    var a = argb(c), out = 0, w = [0.2126, 0.7152, 0.0722];
+    for (var i = 0; i < 3; i++) {
+      var v = a[i + 1] / 255;
+      out += w[i] * (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    }
+    return out;
   }
 
   function buildMountains(s, kind, drizzle, ctx) {
@@ -1046,7 +1144,7 @@ var Sky = (function () {
         for (var x = -160; x <= 2080; x += 8) rx.lineTo(x, ridgeY(x, rr));
         rx.lineTo(W + MARGIN, H);
         rx.closePath();
-        rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.4, rr[0] + 150, [[0, css(crest)], [0.5, css(blend(crest, haze, 0.25))], [1, css(blend(crest, haze, 0.5))]]);
+        rx.fillStyle = linear(rx, rr[0] - rr[1] * 1.4, rr[0] + 90, [[0, css(crest)], [0.5, css(blend(crest, haze, 0.25))], [1, css(blend(crest, haze, 0.5))]]);
         rx.fill();
         rx.save();
         rx.clip();
@@ -1062,10 +1160,10 @@ var Sky = (function () {
         rx.strokeStyle = css(blend(crest, night ? 0xFF8899AA : 0xFF000000, night ? 0.2 : 0.25), 0.28);
         rx.lineWidth = 1.1;
         for (var k = 1; k <= 4; k++) {
-          var off = k * k * 4 + 6;
+          var off = k * k * 2.5 + 4;
           rx.beginPath();
           for (x = -160; x <= 2080; x += 8) {
-            var cy = ridgeY(x + k * 15, rr) + off + 7 * Math.sin(x * 0.011 + k * 1.7 + j);
+            var cy = ridgeY(x + k * 15, rr) + off + 5 * Math.sin(x * 0.011 + k * 1.7 + j);
             if (x === -160) rx.moveTo(x, cy); else rx.lineTo(x, cy);
           }
           rx.stroke();
@@ -1082,7 +1180,7 @@ var Sky = (function () {
       var ma = l.fog ? 0.9 : Math.min(0.9, (night ? 0.3 : 0.45) * l.mist);
       if (!streak) streak = mist(opaque(haze));
       var m = image(streak, 'wsky-mist', layer);
-      m.style.top = (440 + g * 110) + 'px';
+      m.style.top = (642 + g * 66) + 'px';
       m.style.opacity = ma;
       move(m, 'transform: translate3d(-540px,0,0)', 'transform: translate3d(-140px,0,0)', (50 + g * 15) / 2, g * 2 / (Math.PI * 2), true,
           'transform: translate3d(-340px,0,0)');
@@ -1101,29 +1199,552 @@ var Sky = (function () {
     // the night), or under a sky the weather has made very dark; by day it stays dark, never flipping at noon.
     // The glass (shelf, drawer) takes the hazy mountains behind it.
     var behind = argb(blend(l.zenith, l.mid, 0.6)), lum = (0.2126 * behind[1] + 0.7152 * behind[2] + 0.0722 * behind[3]) / 255;
-    return {light: ctx.elev < 2 || lum < 0.32 || kind === STORM, glass: blend(blend(l.far, l.near, 0.45), l.horizon, 0.35)};
+    // The clock's own text follows the sky right behind it, apart from the rest: light text under a dark sky.
+    var lit = luminance(skyAt(l, CLOCK_Y));
+    return {light: ctx.elev < 2 || lum < 0.32 || kind === STORM, clock: kind === STORM || lit < CLOCK_LIGHT_BELOW,
+      glass: blend(blend(l.far, l.near, 0.45), l.horizon, 0.35)};
+  }
+
+
+  // MARK: - Compiling a scene
+
+  function num(v, otherwise) {
+    var x = parseFloat(v);
+    return isNaN(x) ? otherwise : x;
+  }
+
+  var OPACITY_PX = 12;   // a change of opacity of 1 counts as a move of this many px (twinkles need few frames)
+
+  /** The tree as numbers: position, size, base opacity and transform, animation, children. */
+  function compile(n) {
+    var leaf = !(n instanceof Node), cls = leaf ? {} : CLASSES[n.className] || {}, s = n.style;
+    var img = leaf ? n : n.img || null;
+    var w = num(s.width, cls.w !== undefined ? cls.w : img ? num(img.style.width, img.width / K) : W);
+    var h = num(s.height, cls.h !== undefined ? cls.h : img ? num(img.style.height, img.height / K) : H);
+    var o = {x: num(s.left, cls.x || 0), y: num(s.top, cls.y || 0), w: w, h: h,
+      opacity: num(s.opacity, cls.opacity === undefined ? 1 : cls.opacity), ops: parseTransform(s.transform),
+      ox: cls.origin0 ? 0 : w / 2, oy: cls.origin0 ? 0 : h / 2, clip: !!cls.clip, img: img,
+      fill: leaf ? null : n.fill || null, tile: leaf ? null : n.tile || null, pattern: null,
+      mask: leaf ? null : n.mask || null, clipH: leaf ? 0 : n.clipH || 0, cache: null, cacheDue: 0,
+      depth: leaf || n.attrs['data-depth'] === undefined ? null : num(n.attrs['data-depth'], 0), anim: null, kids: [],
+      moving: false, due: 0};
+    o.v = o.opacity;
+    o.t = o.ops;
+    if (n.anim) o.anim = compileAnim(n.anim, o, !leaf && !!n.particle);
+    if (!leaf) for (var i = 0; i < n.children.length; i++) o.kids.push(compile(n.children[i]));
+    o.moving = !!o.anim;
+    for (i = 0; i < o.kids.length; i++) o.moving = o.moving || o.kids[i].moving;
+    return o;
+  }
+
+  function opsDistance(a, b, o) {
+    if (!a || !b || a.length !== b.length) return 0;
+    var d = 0, reach = Math.max(o.w, o.h) / 2;
+    for (var i = 0; i < a.length; i++) {
+      var dx = b[i][1] - a[i][1], dy = b[i][2] - a[i][2];
+      if (a[i][0] === 't') d += Math.sqrt(dx * dx + dy * dy);
+      else if (a[i][0] === 'r') d += Math.abs(dx) * reach;
+      else if (a[i][0] === 's') d += (Math.abs(dx) + Math.abs(dy)) * reach;
+      else d += Math.abs(dx) * o.h;
+    }
+    return d;
+  }
+
+  /** Each track whole from 0 to 1, each segment with how far it moves; the frame rate the fastest one needs. */
+  function compileAnim(a, o, particle) {
+    var tracks = [], speed = 0, turns = false;
+    for (var k in a.tracks) {
+      if (!a.tracks.hasOwnProperty(k)) continue;
+      var t = a.tracks[k].slice().sort(function (p, q) { return p[0] - q[0]; });
+      var base = k === 'opacity' ? o.opacity : o.ops;
+      if (t[0][0] > 0) t.unshift([0, base]);
+      if (t[t.length - 1][0] < 1) t.push([1, base]);
+      var segs = [];
+      for (var i = 0; i + 1 < t.length; i++) {
+        var d = k === 'opacity' ? Math.abs(t[i + 1][1] - t[i][1]) * OPACITY_PX : opsDistance(t[i][1], t[i + 1][1], o);
+        var span = t[i + 1][0] - t[i][0];
+        segs.push({at: t[i][0], end: t[i + 1][0], from: t[i][1], to: t[i + 1][1], still: d < 1e-6});
+        if (span > 0) speed = Math.max(speed, d / (span * a.seconds) * (a.alternate ? 1.5 : 1));
+        if (k === 'transform' && t[i][1].length && t[i][1][0][0] === 'r') turns = true;
+      }
+      tracks.push({prop: k, segs: segs});
+    }
+    return {tracks: tracks, cycle: a.cycle, phase: a.phase, alternate: a.alternate, need: speed / STEP, particle: particle,
+      turns: turns};
+  }
+
+  function ease(t) { return t * t * (3 - 2 * t); }
+
+  function lerpOps(a, b, f) {
+    if (!a || !b || a.length !== b.length) return f < 0.5 ? a : b;
+    var out = [];
+    for (var i = 0; i < a.length; i++) {
+      if (a[i][0] !== b[i][0]) return f < 0.5 ? a : b;
+      out.push([a[i][0], a[i][1] + (b[i][1] - a[i][1]) * f, a[i][2] + (b[i][2] - a[i][2]) * f]);
+    }
+    return out;
+  }
+
+  // MARK: - When things move
+
+  /*
+   * Time runs on a grid of 120 ticks a second, and each moving thing updates on its own multiple of it, doubling from
+   * the fastest: every 4 ticks (30 fps) for rain, 8 (15 fps), 16, 32... (every 5, 10, 20... with Lighter animations).
+   * The multiples nest, so whatever is due updates on the same frames as the fastest thing, and between its updates a
+   * thing keeps where it was, so a frame redraws only what changed.
+   */
+  var TICK = 1000 / 120, SLACK = 2 * TICK;   // what's due within SLACK of a frame updates on that frame
+  var light = false, covered = false;
+
+  function ticksFor(a) {
+    // Lighter animations: 24 fps at most, falling leaves, petals and fireflies at 12. Under the drawer or a sheet the
+    // sky is half hidden behind glass: 15 fps at most (12 with Lighter animations).
+    var base = light ? 5 : 4, least = covered || (light && a.particle) ? base * 2 : base;
+    var k = a.need > 0 ? 120 / a.need : 120 * 64;
+    k = base * Math.pow(2, Math.max(0, Math.round(Math.log(k / base) / Math.LN2)));   // the nearest step
+    if (a.turns) k = Math.min(k, CACHE_EVERY / TICK);   // the twinkles turn with the cached field they sit on
+    return Math.max(least, k);
+  }
+
+  function nextOn(every, t) { return (Math.floor(t / every + 1e-6) + 1) * every; }
+
+  /** The animation's values now: sets o.v (opacity), o.t (transform) and o.due, when it needs updating again. */
+  function evaluate(o, now) {
+    var a = o.anim;
+    if (!a) return;
+    var u = now / 1000 / a.cycle + a.phase, t;
+    u -= Math.floor(u);
+    if (a.alternate) { t = u * 2; t = ease(t < 1 ? t : 2 - t); } else t = u;
+    var wait = Infinity;
+    for (var i = 0; i < a.tracks.length; i++) {
+      var segs = a.tracks[i].segs, s = segs[segs.length - 1];
+      for (var j = 0; j < segs.length; j++) if (t < segs[j].end) { s = segs[j]; break; }
+      var f = s.end > s.at ? (t - s.at) / (s.end - s.at) : 1;
+      if (a.tracks[i].prop === 'opacity') o.v = s.from + (s.to - s.from) * f;
+      else o.t = lerpOps(s.from, s.to, f);
+      // A segment that changes nothing (a shooting star's long wait) needs no update until it ends.
+      if (!s.still) wait = 0;
+      else if (wait > 0 && !a.alternate) wait = Math.min(wait, (s.end - t) * a.cycle * 1000);
+    }
+    var every = ticksFor(a) * TICK;
+    // From just past now: updated a little ahead of its tick (the frame's slack), it mustn't come due on that same tick.
+    o.due = wait === Infinity ? Infinity : nextOn(every, now + Math.max(wait, SLACK));
+  }
+
+  function evaluateAll(o, now) {
+    evaluate(o, now);
+    for (var i = 0; i < o.kids.length; i++) evaluateAll(o.kids[i], now);
+  }
+
+  // MARK: - Where things are
+
+  // 2D matrices [a, b, c, d, e, f] (x' = a x + c y + e), and boxes [left, top, right, bottom] in stage px.
+  function mul(m, n) {
+    return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+      m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  }
+
+  /** A node's own matrix: its place (and depth's shift), then its transform about its origin. */
+  function local(o, shift) {
+    var m = [1, 0, 0, 1, o.x - (o.depth === null ? 0 : shift * o.depth), o.y], ops = o.t;
+    if (!ops.length) return m;
+    m = mul(m, [1, 0, 0, 1, o.ox, o.oy]);
+    for (var i = 0; i < ops.length; i++) {
+      var p = ops[i];
+      if (p[0] === 't') m = mul(m, [1, 0, 0, 1, p[1], p[2]]);
+      else if (p[0] === 'r') m = mul(m, [Math.cos(p[1]), Math.sin(p[1]), -Math.sin(p[1]), Math.cos(p[1]), 0, 0]);
+      else if (p[0] === 's') m = mul(m, [p[1], 0, 0, p[2], 0, 0]);
+      else m = mul(m, [1, 0, p[1], 1, 0, 0]);
+    }
+    return mul(m, [1, 0, 0, 1, -o.ox, -o.oy]);
+  }
+
+  function rectBox(m, x, y, w, h) {
+    var xs = [x, x + w, x, x + w], ys = [y, y, y + h, y + h], b = [Infinity, Infinity, -Infinity, -Infinity];
+    for (var i = 0; i < 4; i++) {
+      var px = m[0] * xs[i] + m[2] * ys[i] + m[4], py = m[1] * xs[i] + m[3] * ys[i] + m[5];
+      b[0] = Math.min(b[0], px); b[1] = Math.min(b[1], py); b[2] = Math.max(b[2], px); b[3] = Math.max(b[3], py);
+    }
+    return b;
+  }
+
+  function union(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+  }
+
+  /** What a node covers on the stage now (with what it holds), under the matrix of what holds it. */
+  function boxOf(o, m, shift) {
+    var mo = mul(m, local(o, shift));
+    if (o.clip) return rectBox(mo, 0, 0, o.w, o.h);
+    if (o.clipH) return rectBox(mo, -W, 0, 3 * W, o.clipH);
+    if (o.mask) return rectBox(mo, -CACHE_MARGIN, 0, W + 2 * CACHE_MARGIN, o.mask[1]);
+    var b = o.img || o.fill || o.tile ? rectBox(mo, 0, 0, o.w, o.h) : null;
+    for (var i = 0; i < o.kids.length; i++) b = union(b, boxOf(o.kids[i], mo, shift));
+    return b;
+  }
+
+  // MARK: - A scene as a flat list
+
+  /*
+   * The groups that only hold other things (a depth, a part of the sky) are taken apart: their children become items
+   * of one flat list, each with the place, the depth and the opacity of what held it. Runs of items that never move
+   * are drawn once into one picture (`merged`), drawn again only when the depths shift.
+   */
+  function plain(o) {
+    return !o.anim && !o.t.length && !o.clip && !o.mask && !o.img && !o.fill && !o.tile;
+  }
+
+  function flatten(o, x, y, depth, alpha, clip, out) {
+    for (var i = 0; i < o.kids.length; i++) {
+      var k = o.kids[i];
+      if (plain(k)) {
+        var d = depth + (k.depth || 0), c = clip;
+        if (k.clipH) c = {x: x + k.x - W, y: y + k.y, w: 3 * W, h: k.clipH, depth: d};
+        flatten(k, x + k.x, y + k.y, d, alpha * k.opacity, c, out);
+      } else {
+        out.push({node: k, x: x, y: y, depth: depth, alpha: alpha, clip: clip, box: null});
+      }
+    }
+    return out;
+  }
+
+  function prepare(root) {
+    var items = flatten(root, 0, 0, 0, 1, null, []), parts = [], run = [];
+    function close() {
+      if (run.length > 1) parts.push({merged: run, cache: null, shift: null, box: null});
+      else if (run.length) parts.push(run[0]);
+      run = [];
+    }
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].node.moving || items[i].clip) { close(); parts.push(items[i]); } else run.push(items[i]);
+    }
+    close();
+    return {items: items, parts: parts};
+  }
+
+  function itemMatrix(it, shift) { return [1, 0, 0, 1, it.x - shift * it.depth, it.y]; }
+
+  // MARK: - The renderer
+
+  var surface = null, g = null, scale = 0, scenes = [];
+  var timer = 0, raf = 0, soonest = Infinity, planned = 0, drawn = 0, partial = 0;
+  var parallax = {from: 0, to: 0, at: 0}, PARALLAX_MS = 1200, lastShift = null;
+  var CACHE_MARGIN = 200;   // stage px drawn past the cached field's sides, for the depths' shift
+  var fadeCanvas = null;
+
+  function parallaxNow(now) {
+    var f = clamp((now - parallax.at) / PARALLAX_MS, 0, 1);
+    return parallax.from + (parallax.to - parallax.from) * (1 - (1 - f) * (1 - f) * (1 - f));   // ease-out
+  }
+
+  /**
+   * Updates what is due in a node and under it: adds what changed on the stage to `damage` (old and new places), and
+   * keeps `soonest`, the next update anything needs.
+   */
+  function updateNode(o, m, now, slack, shift, damage) {
+    if (o.anim && o.due <= now + slack) {
+      var before = damage ? boxOf(o, m, shift) : null;
+      evaluate(o, now);
+      if (o.moving) evaluateDue(o, now, slack);
+      if (damage) { damage.push(before); damage.push(boxOf(o, m, shift)); }
+    }
+    if (o.anim) soonest = Math.min(soonest, o.due);
+    if (o.mask) {
+      if (!o.cache || (o.moving && now + slack >= o.cacheDue)) {
+        evaluateAll(o, now);
+        paintMask(o, now);
+        if (damage) damage.push(boxOf(o, m, shift));
+      }
+      if (o.moving) soonest = Math.min(soonest, o.cacheDue);
+      return;
+    }
+    if (!o.moving) return;
+    var mo = mul(m, local(o, shift));
+    for (var i = 0; i < o.kids.length; i++) updateNode(o.kids[i], mo, now, slack, shift, damage);
+  }
+
+  /** Under a node that has just moved: its children due now update too (their boxes are in its own). */
+  function evaluateDue(o, now, slack) {
+    for (var i = 0; i < o.kids.length; i++) {
+      var k = o.kids[i];
+      if (k.anim && k.due <= now + slack) evaluate(k, now);
+      if (k.moving && !k.mask) evaluateDue(k, now, slack);
+    }
+  }
+
+  function drawNode(c, o, alpha, shift) {
+    var a = alpha * o.v;
+    if (a < 0.004) return;
+    c.save();
+    c.translate(o.x + (o.depth === null ? 0 : -shift * o.depth), o.y);
+    var ops = o.t;
+    if (ops.length) {
+      c.translate(o.ox, o.oy);
+      for (var i = 0; i < ops.length; i++) {
+        var p = ops[i];
+        if (p[0] === 't') c.translate(p[1], p[2]);
+        else if (p[0] === 'r') c.rotate(p[1]);
+        else if (p[0] === 's') c.scale(p[1], p[2]);
+        else c.transform(1, 0, p[1], 1, 0, 0);
+      }
+      c.translate(-o.ox, -o.oy);
+    }
+    if (o.clip || o.clipH) {
+      c.beginPath();
+      if (o.clip) c.rect(0, 0, o.w, o.h); else c.rect(-W, 0, 3 * W, o.clipH);
+      c.clip();
+    }
+    c.globalAlpha = a;
+    if (o.fill) { c.fillStyle = o.fill; c.fillRect(0, 0, o.w, o.h); }
+    if (o.img) c.drawImage(o.img, 0, 0, o.w, o.h);
+    if (o.tile) {
+      if (!o.pattern || o.patternFor !== c) {
+        o.pattern = c.createPattern(o.tile, 'repeat');
+        o.pattern.setTransform(new DOMMatrix([num(o.tile.style.width, 960) / o.tile.width, 0, 0, num(o.tile.style.height, 540) / o.tile.height, 0, 0]));
+        o.patternFor = c;
+      }
+      c.fillStyle = o.pattern;
+      c.fillRect(0, 0, o.w, o.h);
+    }
+    if (o.mask) {
+      if (o.cache) c.drawImage(o.cache, -CACHE_MARGIN, 0, W + 2 * CACHE_MARGIN, o.mask[1]);
+    } else {
+      for (i = 0; i < o.kids.length; i++) drawNode(c, o.kids[i], a, shift);
+    }
+    c.restore();
+  }
+
+  /**
+   * A group whose content fades out toward the horizon (the star field): drawn into its own canvas with the fade,
+   * again only every CACHE_EVERY ms (it turns once a day).
+   */
+  function paintMask(o, now) {
+    var top = o.mask[1], cw = Math.round((W + 2 * CACHE_MARGIN) * scale), ch = Math.round(top * scale);
+    if (!o.cache || o.cache.width !== cw) {
+      o.cache = document.createElement('canvas');
+      o.cache.width = cw;
+      o.cache.height = ch;
+    }
+    var cc = o.cache.getContext('2d');
+    cc.setTransform(1, 0, 0, 1, 0, 0);
+    cc.clearRect(0, 0, cw, ch);
+    cc.setTransform(scale, 0, 0, scale, CACHE_MARGIN * scale, 0);
+    for (var i = 0; i < o.kids.length; i++) drawNode(cc, o.kids[i], 1, 0);
+    cc.setTransform(1, 0, 0, 1, 0, 0);
+    cc.globalAlpha = 1;
+    cc.globalCompositeOperation = 'destination-in';
+    cc.fillStyle = linear(cc, o.mask[0] * scale, ch, [[0, '#000'], [1, 'rgba(0,0,0,0)']]);
+    cc.fillRect(0, 0, cw, ch);
+    cc.globalCompositeOperation = 'source-over';
+    o.cacheDue = nextOn(CACHE_EVERY, now + SLACK);
+  }
+
+  function drawItem(c, it, alpha, shift) {
+    c.save();
+    if (it.clip) {
+      c.beginPath();
+      c.rect(it.clip.x - shift * it.clip.depth, it.clip.y, it.clip.w, it.clip.h);
+      c.clip();
+    }
+    c.translate(it.x - shift * it.depth, it.y);
+    drawNode(c, it.node, alpha * it.alpha, shift);
+    c.restore();
+  }
+
+  function hits(box, rects) {
+    if (!box) return false;
+    for (var i = 0; i < rects.length; i++) {
+      var r = rects[i];
+      if (box[0] < r[2] && box[2] > r[0] && box[1] < r[3] && box[3] > r[1]) return true;
+    }
+    return false;
+  }
+
+  /** A run of still items as one picture, made again when the depths have shifted. */
+  function drawMerged(c, part, shift, moving, rects) {
+    if (moving) {   // the depths are on their way: one by one, until they settle
+      for (var i = 0; i < part.merged.length; i++) drawItem(c, part.merged[i], 1, shift);
+      return;
+    }
+    if (!part.cache || part.shift !== shift) {
+      var b = null;
+      for (i = 0; i < part.merged.length; i++) b = union(b, part.merged[i].box);
+      if (!b) return;
+      b = [Math.max(-CACHE_MARGIN, Math.floor(b[0] * scale) / scale), Math.max(0, Math.floor(b[1] * scale) / scale),
+        Math.min(W + CACHE_MARGIN, Math.ceil(b[2] * scale) / scale), Math.min(H, Math.ceil(b[3] * scale) / scale)];
+      if (b[2] <= b[0] || b[3] <= b[1]) return;
+      var cw = Math.round((b[2] - b[0]) * scale), ch = Math.round((b[3] - b[1]) * scale);
+      if (!part.cache || part.cache.width !== cw || part.cache.height !== ch) {
+        part.cache = document.createElement('canvas');
+        part.cache.width = cw;
+        part.cache.height = ch;
+      }
+      var cc = part.cache.getContext('2d');
+      cc.setTransform(1, 0, 0, 1, 0, 0);
+      cc.clearRect(0, 0, cw, ch);
+      cc.setTransform(scale, 0, 0, scale, -b[0] * scale, -b[1] * scale);
+      for (i = 0; i < part.merged.length; i++) drawItem(cc, part.merged[i], 1, shift);
+      part.shift = shift;
+      part.box = b;
+    }
+    if (rects && !hits(part.box, rects)) return;
+    c.globalAlpha = 1;
+    c.drawImage(part.cache, part.box[0], part.box[1], part.box[2] - part.box[0], part.box[3] - part.box[1]);
+  }
+
+  function drawScene(c, scene, shift, moving, rects) {
+    for (var i = 0; i < scene.parts.length; i++) {
+      var p = scene.parts[i];
+      if (p.merged) drawMerged(c, p, shift, moving, rects);
+      else if (!rects || hits(p.box, rects)) drawItem(c, p, 1, shift);
+    }
+  }
+
+  /** The changed places as a few canvas-pixel-aligned rectangles, or null when it's simpler to draw everything. */
+  function damaged(boxes) {
+    var rects = [], area = 0, i, j;
+    for (i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      if (!b) continue;
+      var r = [Math.max(0, Math.floor((b[0] - 2) * scale) / scale), Math.max(0, Math.floor((b[1] - 2) * scale) / scale),
+        Math.min(W, Math.ceil((b[2] + 2) * scale) / scale), Math.min(H, Math.ceil((b[3] + 2) * scale) / scale)];
+      if (r[2] > r[0] && r[3] > r[1]) rects.push(r);
+    }
+    for (var merged = true; merged;) {   // overlapping ones become one
+      merged = false;
+      for (i = 0; i < rects.length && !merged; i++) {
+        for (j = i + 1; j < rects.length; j++) {
+          if (hits(rects[i], [rects[j]])) { rects[i] = union(rects[i], rects[j]); rects.splice(j, 1); merged = true; break; }
+        }
+      }
+    }
+    for (i = 0; i < rects.length; i++) area += (rects[i][2] - rects[i][0]) * (rects[i][3] - rects[i][1]);
+    return rects.length > 12 || area > W * H * 0.5 ? null : rects;
+  }
+
+  function frame() {
+    raf = 0;
+    if (!surface || !scenes.length || document.hidden) return;
+    if (Date.now() < planned - SLACK) { raf = window.requestAnimationFrame(frame); return; }   // a screen frame too early
+    var now = Date.now(), shift = parallaxNow(now), slack = SLACK;
+    var moving = shift !== parallax.to, full = moving || scenes.length > 1 || shift !== lastShift, i, j;
+    // The newest scene that has fully faded in covers the ones under it: they go.
+    for (i = scenes.length - 1; i > 0; i--) {
+      if (now - scenes[i].born >= scenes[i].fade) { scenes.splice(0, i); full = true; break; }
+    }
+    soonest = Infinity;
+    var boxes = full ? null : [];
+    for (i = 0; i < scenes.length; i++) {
+      var s = scenes[i];
+      if (!s.ready) { full = true; boxes = null; }
+      for (j = 0; j < s.items.length; j++) {
+        var it = s.items[j], m = itemMatrix(it, shift);
+        if (!s.ready) evaluateAll(it.node, now);
+        updateNode(it.node, m, now, slack, shift, boxes);
+        if (it.node.moving || !it.box || full) it.box = boxOf(it.node, m, shift);
+      }
+      s.ready = true;
+    }
+    var rects = full ? null : damaged(boxes);
+    if (!full && rects && !rects.length) { schedule(); return; }   // nothing due showed any change
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    if (rects) {
+      g.save();
+      g.beginPath();
+      for (i = 0; i < rects.length; i++) g.rect(rects[i][0], rects[i][1], rects[i][2] - rects[i][0], rects[i][3] - rects[i][1]);
+      g.clip();
+      partial++;
+    }
+    drawScene(g, scenes[0], shift, moving, rects);
+    for (i = 1; i < scenes.length; i++) {   // a scene fading in: drawn whole, then laid over at its opacity
+      var f = clamp((now - scenes[i].born) / scenes[i].fade, 0, 1);
+      if (!fadeCanvas || fadeCanvas.width !== surface.width || fadeCanvas.height !== surface.height) {
+        fadeCanvas = document.createElement('canvas');
+        fadeCanvas.width = surface.width;
+        fadeCanvas.height = surface.height;
+      }
+      var fc = fadeCanvas.getContext('2d');
+      fc.setTransform(scale, 0, 0, scale, 0, 0);
+      drawScene(fc, scenes[i], shift, true, null);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = scenes[i].linear ? f : ease(f);
+      g.drawImage(fadeCanvas, 0, 0);
+      g.globalAlpha = 1;
+      g.setTransform(scale, 0, 0, scale, 0, 0);
+      soonest = Math.min(soonest, now + 1000 / FPS_MAX);
+    }
+    if (rects) g.restore();
+    if (moving) soonest = Math.min(soonest, now + 1000 / FPS_MAX);
+    lastShift = shift;
+    drawn++;
+    schedule();
+  }
+
+  /** A timer to a little before the next update anything needs, then the screen's own frames up to it. */
+  function schedule() {
+    clearTimeout(timer);
+    timer = 0;
+    planned = soonest;
+    if (soonest === Infinity) return;
+    timer = setTimeout(function () { timer = 0; if (!raf) raf = window.requestAnimationFrame(frame); },
+        Math.max(0, soonest - Date.now() - 20));
+  }
+
+  /** Draws everything on the next frame. */
+  function redraw() {
+    clearTimeout(timer);
+    timer = 0;
+    planned = 0;
+    lastShift = null;
+    if (!raf && surface) raf = window.requestAnimationFrame(frame);
+  }
+
+  /** The canvas's size for the window: the stage's size on the screen, at most the quality's width. */
+  function fitSurface() {
+    var stageScale = Math.min(window.innerWidth / W, window.innerHeight / H) * (window.devicePixelRatio || 1);
+    var cap = QUALITY[(window.CONFIG || {}).skyQuality] || QUALITY.normal;
+    var px = Math.max(320, Math.min(W * stageScale, cap)), next = Math.round(px) / W;
+    if (next === scale) return false;
+    scale = next;
+    surface.width = Math.round(W * scale);
+    surface.height = Math.round(H * scale);
+    return true;
+  }
+
+  function makeSurface() {
+    surface = document.createElement('canvas');
+    surface.className = 'wsky-surface';
+    var st = surface.style;
+    st.position = 'absolute';
+    st.left = st.top = '0';
+    st.width = W + 'px';
+    st.height = H + 'px';
+    st.opacity = '1';
+    g = surface.getContext('2d', {alpha: false});
+    fitSurface();
   }
 
   // MARK: - Scenes over time
 
-  var holder = null, parallax = 0, input = null, current = null, timer = 0, lightText = false, glassStyle = null;
+  var holder = null, input = null, current = null, clockTimer = 0, lightText = false, clockLight = false, onChange = null, glassStyle = null;
 
   /**
-   * The glass (the shelf's bar, the drawer's keys, the sheets' glass) tinted by the sky behind it, as on Android: its
-   * color moves on as slowly as the sky does.
+   * The glass (the shelf's bar, the drawer's keys, the sheets' glass) tinted by the sky behind it, as on Android. A
+   * short transition: a long one repaints the glass on every frame for minutes.
    */
-  function tint(color, seconds) {
+  function tint(color) {
     if (!glassStyle) {
       glassStyle = document.createElement('style');
       document.getElementsByTagName('head')[0].appendChild(glassStyle);
     }
     if (color === null) { glassStyle.textContent = ''; return; }
-    var t = 'background-color ' + seconds + 's linear';
+    var t = 'background-color 2s linear';
     glassStyle.textContent =
-      '.wsky-on #platter, .wsky-on .glass { background: ' + css(color, 0.55) + '; background-image: -webkit-linear-gradient(top, rgba(255,255,255,0.24), rgba(255,255,255,0.04));' +
-      ' background-image: linear-gradient(rgba(255,255,255,0.24), rgba(255,255,255,0.04)); -webkit-transition: ' + t + '; transition: ' + t + '; }\n' +
-      '.wsky-on.night #platter, .wsky-on.night .glass { background-color: ' + css(color, 0.62) + '; background-image: -webkit-linear-gradient(top, rgba(255,255,255,0.08), rgba(255,255,255,0));' +
-      ' background-image: linear-gradient(rgba(255,255,255,0.08), rgba(255,255,255,0)); }';
+      '.wsky-on #platter, .wsky-on .glass { background: ' + css(color, 0.55) + '; background-image: linear-gradient(rgba(255,255,255,0.24), rgba(255,255,255,0.04));' +
+      ' transition: ' + t + '; }\n' +
+      '.wsky-on.night #platter, .wsky-on.night .glass { background-color: ' + css(color, 0.62) + '; background-image: linear-gradient(rgba(255,255,255,0.08), rgba(255,255,255,0)); }';
   }
 
   function kind(code) {
@@ -1167,46 +1788,39 @@ var Sky = (function () {
       build: function (scene) { return buildMountains(scene, drizzle ? CLOUDY : k, drizzle, ctx); }};
   }
 
-  function place(s) {
-    var list = s.querySelectorAll('[data-depth]');
-    for (var i = 0; i < list.length; i++) {
-      transform(list[i], 'translate3d(' + Math.round(-parallax * parseFloat(list[i].getAttribute('data-depth'))) + 'px,0,0)');
-    }
-  }
-
-  /** Builds the scene for now when it changed, and fades it in over the last ones (removed once it covers them). */
+  /** Builds the scene for now when it changed, and fades it in over the last ones. */
   function update() {
     if (!holder || !input) return;
     var st = state(input);
-    if (current && st.key === current.key) return;
-    var first = !current, same = current && current.weather === st.weather;
-    var scene = div('wsky-scene', null);
-    rules = [];
-    still = weak || input.motion === false;
-    var made = st.build(scene);
+    if (current && st.key === current.key && current.scale === scale) return;
+    var first = !current, same = current && current.weather === st.weather && current.scale === scale;
+    var root = div('wsky-scene', null);
+    K = scale;
+    still = input.motion === false;
+    var made = st.build(root);
+    var changed = lightText !== made.light || clockLight !== made.clock;
     lightText = made.light;
-    tint(made.glass, same ? st.seconds : 3);
-    if (rules.length) {
-      var style = document.createElement('style');
-      style.textContent = rules.join('\n');
-      scene.appendChild(style);
-    }
-    place(scene);
-    // Time going by: a slow fade lasting the whole step, so the sky never stands still between two of them. A new
-    // weather (or a new background): a few seconds.
-    var seconds = same ? st.seconds : first ? 1 : 3;
-    var fade = 'opacity ' + seconds + 's ' + (same ? 'linear' : 'ease-in-out');
-    scene.style.webkitTransition = fade;
-    scene.style.transition = fade;
-    holder.appendChild(scene);
-    void scene.offsetWidth;   // laid out transparent first, so it fades in
-    scene.className += ' on';
-    current = {key: st.key, weather: st.weather, el: scene};
-    setTimeout(function () {   // fully in: what's under it goes
-      if (scene.parentNode !== holder) return;
-      while (holder.firstChild && holder.firstChild !== scene) holder.removeChild(holder.firstChild);
-    }, seconds * 1000 + 200);
+    clockLight = made.clock;
+    if (changed && onChange && !first) setTimeout(onChange, 0);   // later: the caller may be in the middle of show()
+    tint(made.glass);
+    // Time going by: a few seconds' fade into the next step. A new weather: a few seconds, eased. The first: at once.
+    var scene = prepare(compile(root));
+    scene.born = Date.now();
+    scene.fade = first ? 1 : same ? 4000 : 3000;
+    scene.linear = same;
+    scene.ready = false;
+    scenes.push(scene);
+    if (scenes.length > 3) scenes.splice(0, scenes.length - 3);
+    current = {key: st.key, weather: st.weather, scale: scale};
+    redraw();
   }
+
+  window.addEventListener('resize', function () {
+    if (surface && fitSurface()) { current = null; update(); }
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) { update(); redraw(); }
+  });
 
   return {
     /**
@@ -1215,34 +1829,65 @@ var Sky = (function () {
      * time going by is followed from here (every 20 s).
      */
     show: function (into, options) {
-      if (into !== holder) {   // another place (the screensaver and back): the scene moves there as it is
-        if (holder && current) while (holder.firstChild) into.appendChild(holder.firstChild);
-        else current = null;
+      if (!surface) makeSurface();
+      if (into !== holder) {   // another place (the screensaver and back): the canvas moves there as it is
+        into.appendChild(surface);
         holder = into;
       }
       input = options;
+      if (!!options.light !== light) { light = !!options.light; redraw(); }
       update();
-      if (!timer) timer = setInterval(function () { if (!document.hidden) update(); }, 20000);
+      if (!clockTimer) clockTimer = setInterval(function () { if (!document.hidden) update(); }, 20000);
+    },
+
+    /** For tests and tuning: frames drawn so far, the canvas's scale, the scenes on it. */
+    stats: function () {
+      var moving = [], last = scenes[scenes.length - 1];
+      function walk(o) {
+        if (o.anim) moving.push(Math.round(1200 / ticksFor(o.anim)) / 10);
+        for (var i = 0; i < o.kids.length; i++) walk(o.kids[i]);
+      }
+      if (last) for (var i = 0; i < last.items.length; i++) walk(last.items[i].node);
+      return {frames: drawn, partial: partial, scale: scale, width: surface ? surface.width : 0, scenes: scenes.length,
+        items: last ? last.items.length : 0, parts: last ? last.parts.length : 0, fps: moving};
     },
 
     /** Whether the sky shown is dark enough for the night's light text (night, dusk, rain or a storm). */
     lightText: function () { return lightText; },
 
+    /** Whether the sky behind the big clock is dark: the clock's text is light then, bright sky or not elsewhere. */
+    clockLight: function () { return clockLight; },
+
+    /** Calls `fn` when lightText() or clockLight() changes with a new scene (the sky moving on by itself). */
+    onChange: function (fn) { onChange = fn; },
+
     /** Takes the background away (Background > Picks). */
     hide: function () {
-      if (holder) while (holder.firstChild) holder.removeChild(holder.firstChild);
+      if (surface && surface.parentNode) surface.parentNode.removeChild(surface);
+      holder = null;
+      scenes = [];
       current = null;
       input = null;
       tint(null);
-      clearInterval(timer);
+      clearInterval(clockTimer);
+      clockTimer = 0;
+      clearTimeout(timer);
       timer = 0;
+    },
+
+    /** Whether the drawer or a sheet covers most of the sky: it moves at a lower frame rate behind them. */
+    cover: function (on) {
+      if (!!on === covered) return;
+      covered = !!on;
+      redraw();
     },
 
     /** -1 (the first app on the shelf) to 1 (the last): the depths shift a little, near ones the most. */
     parallax: function (p) {
-      if (weak || p === parallax) return;
-      parallax = p;
-      if (current) place(current.el);
+      if (p === parallax.to) return;
+      var now = Date.now();
+      parallax = {from: parallaxNow(now), to: p, at: now};
+      redraw();
     }
   };
 })();

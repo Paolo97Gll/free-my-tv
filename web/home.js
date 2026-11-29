@@ -1,11 +1,11 @@
 /*
- * The home screen for web-app TVs (LG webOS, Samsung Tizen), with the Android app's design and behavior (HomeView):
+ * The home screen for a Linux PC on the TV (linux/electron), with the original Free My TV design and behavior:
  *  - top: the "For You" title and the tabs (Explore, Movies, Shows); icon-only glass buttons at the right (Live TV,
- *    HDMI Inputs, Settings) and the crypto quotes at the end of the tab row;
+ *    HDMI Inputs, Settings);
  *  - three picks for this hour in the selected tab; the background is the focused one's photo, blurred, almost white;
- *  - the glass shelf with the apps; ↓ opens the drawer (inputs, shortcuts, weather, prices); ↑ or Back closes it;
+ *  - the glass shelf with the apps; ↓ opens the drawer (inputs, shortcuts, weather); ↑ or Back closes it;
  *  - a night look from sunset to sunrise; a screensaver after a few idle minutes.
- * The remote's arrows, OK and Back move the focus; a pointer (LG's Magic Remote) focuses what it points at.
+ * The remote's arrows (over HDMI-CEC), a controller or a keyboard move the focus; a mouse focuses what it points at.
  */
 (function () {
   'use strict';
@@ -28,24 +28,6 @@
     return s;
   }
 
-  function coin(i, parent) {
-    var c = window.COINS && window.COINS[i];
-    if (!c) return;
-    var ns = 'http://www.w3.org/2000/svg';
-    var svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 32 32');
-    // Old WebKit (Tizen 2) draws an SVG without them at 300×150; the CSS still sets the size everywhere it's shown.
-    svg.setAttribute('width', '15');
-    svg.setAttribute('height', '15');
-    for (var k = 0; k < c.length; k++) {
-      var p = document.createElementNS(ns, 'path');
-      p.setAttribute('d', c[k]);
-      p.setAttribute('fill-rule', 'evenodd');
-      svg.appendChild(p);
-    }
-    parent.appendChild(svg);
-  }
-
   function hasClass(e, c) { return (' ' + e.className + ' ').indexOf(' ' + c + ' ') >= 0; }
   function setClass(e, c, on) {
     if (!e) return;
@@ -55,54 +37,28 @@
 
   var stage = $('stage'), body = document.body;
 
-  /**
-   * The 1920 × 1080 stage fills the window (on the TV it already is 1920 × 1080). A TV's window only gets shorter for
-   * the keyboard (Samsung's resizes it while the city or key field has focus): there the stage keeps its width and the
-   * keyboard covers its bottom, as in other apps. Fitted to the short window, it shrank into the top left beside a white
-   * band (#399).
-   */
+  /** The 1920 × 1080 stage fills the window; a screen that isn't 16:9 keeps all of it in view. */
   function fit() {
-    // A PC's screen (Linux) may not be 16:9, nor a browser's window: there all of the stage stays in view.
-    var tv = TV.name !== 'browser' && TV.name !== 'linux';
-    var s = tv ? window.innerWidth / 1920 : Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
     stage.style.webkitTransform = stage.style.transform = s === 1 ? '' : 'scale(' + s + ')';
   }
 
-  // MARK: - Right to left
+  // MARK: - Placing from the edges
 
-  // In a right-to-left language (Arabic) the screen is mirrored: x is the distance from the start edge, which is the
-  // left one in English and the right one in Arabic. The arrows follow it (move), and the stylesheet's .rtl rules
-  // mirror what isn't placed here.
-  var rtl = false;
-
-  function direction() {
-    rtl = I18N.rtl;
-    setClass(body, 'rtl', rtl);
-    document.documentElement.dir = rtl ? 'rtl' : 'ltr';
-  }
-
-  /** x pixels in from the start edge. */
+  /** x pixels in from the left edge. */
   function startAt(node, x) {
-    node.style.left = rtl ? 'auto' : x + 'px';
-    node.style.right = rtl ? x + 'px' : 'auto';
+    node.style.left = x + 'px';
+    node.style.right = 'auto';
   }
 
-  /** x pixels in from the end edge. */
-  function endAt(node, x) {
-    node.style.left = rtl ? x + 'px' : 'auto';
-    node.style.right = rtl ? 'auto' : x + 'px';
-  }
-
-  /** The arrow of a row that goes on (Search, Save): it points the way forward, which is left when mirrored. */
+  /** The arrow of a row that goes on (Search, Save). */
   function forward(parent) {
-    var arrow = sym('chevron_right', parent);
-    if (rtl) arrow.style.webkitTransform = arrow.style.transform = 'scaleX(-1)';
-    return arrow;
+    return sym('chevron_right', parent);
   }
 
-  /** A slide of x pixels toward the end edge, as a transform. */
+  /** A slide of x pixels to the right, as a transform. */
   function slide(node, x) {
-    node.style.webkitTransform = node.style.transform = 'translateX(' + (rtl ? -x : x) + 'px)';
+    node.style.webkitTransform = node.style.transform = 'translateX(' + x + 'px)';
   }
 
   // MARK: - Apps on the shelf
@@ -405,8 +361,7 @@
       }
       if (!out.length) out = apps.slice(0, FEW_APPS);
     } else if (TV.name === 'linux') {
-      // A PC's list is the person's own already (linux/apps.json, in its order): the shelf takes it as it is, not the
-      // streaming apps a TV's shelf looks for.
+      // The PC's list is the person's own already (linux/apps.json, in its order): the shelf takes it as it is.
       out = apps.slice(0, FEW_APPS);
     } else {
       for (var s = 0; s < SHELF.length && out.length < FEW_APPS; s++) {
@@ -437,7 +392,6 @@
     }
     list = $('buttons').children;
     for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.TOP && st.top === 3 + i);
-    setClass($('quotes'), 'hide', st.zone === Z.TOP && st.top >= 3);
     layoutCards();
     list = $('cards').children;
     for (i = 0; i < list.length; i++) setClass(list[i], 'focus', st.zone === Z.CARDS && st.card === i);
@@ -457,8 +411,9 @@
     focusRows($('citypick'), st.city, st.zone === Z.CITY);
     focusRows($('keypick'), st.key, st.zone === Z.KEY);
     setClass(body, 'drawer-open', st.zone === Z.DRAWER);
+    Sky.cover(st.zone === Z.DRAWER || sheetOpen());   // half hidden behind glass: the sky can take fewer frames
     // The mountains' depths follow the focus along the shelf, a little (the near ones the most).
-    if (shelf.length > 1) Sky.parallax((rtl ? -1 : 1) * (st.shelf / (shelf.length - 1) * 2 - 1));
+    if (shelf.length > 1) Sky.parallax((st.shelf / (shelf.length - 1) * 2 - 1));
     followSoon();
   }
 
@@ -486,7 +441,7 @@
     return (r.left + r.right) / 2;
   }
 
-  // MARK: - Top: title, tabs, buttons, quotes
+  // MARK: - Top: title, tabs, buttons
 
   var TAB_KIND = [null, 'movie', 'tv'];
 
@@ -505,21 +460,11 @@
     var defs = [[own ? 'tv' : 'live_tv', own ? boxLabel() : tr('light|Live TV')], ['hdmi', tr('HDMI Inputs')], ['settings', tr('light|Settings')]];
     for (var b = 0; b < 3; b++) {
       var r = el('button', 'round' + (b === 2 ? ' last' : ''), buttons);
-      startAt(r, 1596 + 88 * b);   // the buttons sit at the end edge of the screen: the right, or the left when mirrored
+      startAt(r, 1596 + 88 * b);   // the buttons sit at the right edge of the screen
       if (b < 2 && !inputs.length) r.style.display = 'none';   // a TV that lists no inputs (a PC, Linux): Settings alone
       sym(defs[b][0], r);
       el('div', 'tip', r, defs[b][1]);
       hover(r, Z.TOP, 3 + b);
-    }
-  }
-
-  function renderQuotes() {
-    var q = $('quotes'), coins = Data.activeCoins();
-    q.innerHTML = '';
-    for (var i = 0; i < coins.length; i++) {
-      var item = el('span', 'q', q);
-      coin(coins[i], item);
-      el('span', '', item, Data.compact(Data.prices[coins[i]]));
     }
   }
 
@@ -618,7 +563,7 @@
 
   /** On the minute, so the clock never runs late (the 30-second refresh could, by up to 30 s). */
   function tickClock() {
-    if (!resting()) renderClock();
+    if (!document.hidden) renderClock();
     setTimeout(tickClock, 60000 - Date.now() % 60000 + 50);
   }
 
@@ -637,7 +582,6 @@
     platter.style.width = (width + 2 * pad) + 'px';
     platter.style.top = (814 + 126 - th) + 'px';
     platter.style.height = (th + 2 * pad) + 'px';
-    endAt($('quotes'), 1920 - left - width);
     var tiles = $('tiles');
     tiles.innerHTML = '';
     tileStep = tw + gap;
@@ -656,7 +600,7 @@
     platter.innerHTML = '';
     for (var a = 0; a < 2; a++) {
       var arrow = sym('chevron_right', platter);
-      arrow.className += (a === 1) === rtl ? ' more back' : ' more';   // the arrow at the start edge points out, toward it
+      arrow.className += a === 1 ? ' more' : ' more back';   // the arrow at the left edge points out, toward it
       startAt(arrow, (a ? width + 2 * pad - 14 : 14) - 8.5);
       arrow.style.top = (pad + th / 2 - 8.5) + 'px';
     }
@@ -730,22 +674,12 @@
     var d = $('drawer');
     var old = d.querySelectorAll('.panel');
     for (var o = 0; o < old.length; o++) d.removeChild(old[o]);
-    var wx = Prefs.weather(), coins = Data.activeCoins(), qt = coins.length > 0;
-    var split = 80 + 1760 * 0.585;
-    if (wx) {
+    if (Prefs.weather()) {
       var w = el('div', 'panel glass', d);
       w.id = 'weather';
       startAt(w, 80);
-      w.style.width = ((qt ? split - 16 : 1840) - 80) + 'px';
+      w.style.width = '1760px';
       renderWeather(w);
-    }
-    if (qt) {
-      var q = el('div', 'panel glass', d);
-      q.id = 'prices';
-      var left = wx ? split + 16 : 80;
-      startAt(q, left);
-      q.style.width = (1840 - left) + 'px';
-      renderPrices(q, coins);
     }
   }
 
@@ -817,23 +751,8 @@
 
   // "Rain in ~40 min" counts down between forecasts: the card is drawn again when its line would read otherwise.
   setInterval(function () {
-    if (!resting() && Prefs.weather() && Data.weather && weatherParts(Data.weather).join(' · ') !== extraKey) renderPanels();
+    if (!document.hidden && Prefs.weather() && Data.weather && weatherParts(Data.weather).join(' · ') !== extraKey) renderPanels();
   }, 60000);
-
-  function renderPrices(card, coins) {
-    el('div', 'head', card, tr('Crypto'));
-    var stale = Data.staleness(Data.pricesAt, 5 * 60000);
-    el('div', 'side', card, stale ? trf('quotes|{ago}', {ago: stale}) : tr('24h change'));
-    for (var j = 0; j < coins.length; j++) {
-      var i = coins[j], row = el('div', 'coin', card);
-      row.style.top = (86 + 52 * j) + 'px';
-      coin(i, row);
-      el('span', 'n', row, Data.coinName(i));
-      el('span', 'p', row, Data.money(Data.prices[i]));
-      var ch = Data.changes[i];
-      if (!isNaN(ch)) el('span', 'c ' + (ch >= 0 ? 'up' : 'down'), row, Data.change(ch));
-    }
-  }
 
   function openDrawer() {
     if (!drawerItems.length) return;
@@ -907,6 +826,8 @@
         step: function (d) { cycle('background', ['ink', 'picks'], Prefs.background(), d); checkNight(); }},
       {label: tr('Motion'), toggle: Prefs.skyMotion(), dim: Prefs.background() === 'picks',
         step: function () { Prefs.set('skyMotion', !Prefs.skyMotion()); checkNight(); }},
+      {label: tr('Lighter animations'), toggle: Prefs.skyLight(), dim: Prefs.background() === 'picks' || !Prefs.skyMotion(),
+        step: function () { Prefs.set('skyLight', !Prefs.skyLight()); checkNight(); }},
       {label: tr('Seasons'), toggle: Prefs.skySeasons(), dim: Prefs.background() === 'picks',
         step: function () { Prefs.set('skySeasons', !Prefs.skySeasons()); checkNight(); }},
       {label: tr('Clock'), value: clock === '24' ? tr('24 hours') : clock === '12' ? tr('12 hours') : auto,
@@ -932,18 +853,8 @@
       {label: tr('City'), value: Prefs.city() || '—', opens: true, city: true,
         step: function (d) { if (d >= 0) openCities(); }},
       {label: tr('Forecast'), value: Prefs.forecast() === 'days' ? tr('Next days') : tr('Next hours'),
-        step: function (d) { cycle('forecast', ['hours', 'days'], Prefs.forecast(), d); renderPanels(); }},
-      {label: tr('Quotes widget'), toggle: Prefs.quotes(),
-        step: function () { Prefs.set('quotes', !Prefs.quotes()); Data.settingsChanged(); }}
+        step: function (d) { cycle('forecast', ['hours', 'days'], Prefs.forecast(), d); renderPanels(); }}
     ];
-    var names = ['Bitcoin', 'Ethereum', 'Solana', tr('Dollar')];
-    var count = Data.currency === 'BRL' ? 4 : 3;
-    for (var i = 0; i < count; i++) {
-      (function (i) {
-        rows.push({label: names[i], toggle: Prefs.quotes() && Prefs.coin(i), dim: !Prefs.quotes(),
-          step: function () { if (Prefs.quotes()) { Prefs.setCoin(i, !Prefs.coin(i)); Data.settingsChanged(); } }});
-      })(i);
-    }
     rows.push({label: tr('TMDB key'), value: Prefs.tmdbKey().length >= 4 ? '•••• ' + Prefs.tmdbKey().slice(-4) : tr('Not set'), opens: true, tmdb: true,
       step: function (d) { if (d >= 0) openKey(); }});
     var sv = Data.services();
@@ -959,19 +870,10 @@
         })(sv[j].key, sv[j].name);
       }
     }
-    if (nuvio()) {
-      var open = Prefs.openPicks();
-      rows.push({label: tr('Open picks in'), value: open === 'nuvio' ? 'Nuvio' : tr('Streaming apps'),
-        step: function (d) { cycle('openPicks', ['apps', 'nuvio'], open, d); }});
-    }
     if (inputs.length) {
       rows.push({label: tr('Live TV button'), value: boxLabel(),
         step: function (d) { cycle('boxInput', ['live', 'hdmi1', 'hdmi2', 'hdmi3', 'hdmi4'], Prefs.boxInput(), d); renderTop(); }});
       rows.push({label: tr('Inputs'), value: '›', inputs: true, step: function (d) { if (d >= 0) openInputsEdit(); }});
-    }
-    if (TV.canReturnHome) {
-      rows.push({label: tr('Home button'), value: Prefs.homeReturns() ? 'Free My TV' : tr('home|TV home screen'),
-        step: function () { Prefs.set('homeReturns', !Prefs.homeReturns()); TV.returnHome(Prefs.homeReturns()); }});
     }
     rows.push({label: tr('Shelf'), value: '›', shelf: true, step: function (d) { if (d >= 0) openShelfEdit(); }});
     rows.push({label: tr('About this TV'), value: '›', about: true, step: function (d) { if (d >= 0) openAbout(); }});
@@ -1063,7 +965,6 @@
     if (pick && code !== pickedLanguage()) {
       Prefs.set('language', code);
       I18N.set(Prefs.language());
-      direction();
       renderAll();
       Data.refresh();   // the picks' titles and genres come in the new language
     }
@@ -1315,7 +1216,7 @@
     else askRemoveKey(true);
   }
 
-  // MARK: - About this TV: what to quote when reporting a problem, without LG's or Samsung's slow menus
+  // MARK: - About this TV: what to quote when reporting a problem
 
   function renderAbout(info) {
     var box = $('about').firstChild;
@@ -1333,7 +1234,7 @@
     el('div', 'hint', box, tr('Back closes.'));
   }
 
-  /** A long value (Samsung's firmware) gets smaller instead of running over its label, and ends in "…" if even the smallest size is too wide. */
+  /** A long value gets smaller instead of running over its label, and ends in "…" if even the smallest size is too wide. */
   function fitValue(row, label, value) {
     var room = row.clientWidth - label.offsetWidth - 2 * 24 - 24;   // the row's padding, and a gap after the label
     for (var size = 30; value.offsetWidth > room && size > 18; size -= 2) value.style.fontSize = size - 2 + 'px';
@@ -1389,7 +1290,7 @@
       var item = e.rows[i], at = (forInputs ? e.keys : e.ids).indexOf(forInputs ? item.key : item.id);
       var row = el('div', 'row', holder, I18N.name(forInputs ? item.label || tr('Live TV') : item.title));
       var place = el('span', 'value', row, at >= 0 ? '#' + (at + 1) : tr('shelf|Off'));
-      if (at >= 0) sym('check', place).style[rtl ? 'marginRight' : 'marginLeft'] = '16px';   // shown: a check, as in the pickers
+      if (at >= 0) sym('check', place).style.marginLeft = '16px';   // shown: a check, as in the pickers
       hover(row, Z.EDIT, i);
     }
     if (forInputs) el('div', 'hint', box, tr('OK shows or hides an input. ← → change the order.'));
@@ -1473,44 +1374,18 @@
 
   // MARK: - Opening things
 
-  /** Nuvio, when the TV has it: picks can open on its page there (Home Settings, Open picks in). LG only for now:
-   *  Samsung's launch passes no data, so Nuvio would open on its Home. */
-  function nuvio() {
-    if (TV.name !== 'webos') return null;
-    for (var i = 0; i < apps.length; i++) if (/nuvio/i.test(apps[i].id) || /^nuvio\b/i.test(apps[i].title)) return apps[i];
-    return null;
-  }
-
   function pickTarget(p) {
-    if (!p) return null;
-    var via = Prefs.openPicks() === 'nuvio' ? nuvio() : null;
-    var app = via || Data.appFor(p.app);
-    if (!app) return null;
-    // Nuvio's own link for the title, as on Android (nuvio://tmdb/movie/603); webOS apps get links as contentTarget.
-    return {app: app, params: via ? {contentTarget: 'nuvio://tmdb/' + (p.kind === 'tv' ? 'series' : 'movie') + '/' + p.id} : null};
+    var app = p ? Data.appFor(p.app) : null;
+    return app ? {app: app, params: null} : null;
   }
 
-  /**
-   * Opens a pick's target: in Nuvio as picked, else its app, on its title where this TV's app takes one and Watchmode
-   * knows it (watchmode_key; on Samsung, Prime Video: TV.takesTitle). LG opens the app as before.
-   */
+  /** Opens a pick's app. */
   function openTarget(p, target) {
-    if (!target) return;
-    if (target.params || !p || !TV.takesTitle(p.app)) { launcher(target.app.id, target.app.title, target.params)(); return; }
-    var mine = p.kind + ':' + p.id;
-    if (lookingUp === mine) return;   // OK again while Watchmode answers (up to 4 s): one lookup, one launch
-    lookingUp = mine;
-    Data.titleLink(p, function (link) {
-      if (lookingUp !== mine) return;   // something else was opened meanwhile: that one stays in front
-      launcher(target.app.id, target.app.title, link ? {link: link, service: p.app} : null)();
-    });
+    if (target) launcher(target.app.id, target.app.title, target.params)();
   }
-
-  var lookingUp = '';   // the pick whose title Watchmode is being asked for, until something is opened
 
   function launcher(id, name, params) {
     return function () {
-      lookingUp = '';
       TV.launch(id, params || null, function (ok) {
         if (!ok) toast(trf("Couldn't open {app}.", {app: I18N.name(name || id)}));
       });
@@ -1632,7 +1507,6 @@
     var tiles = $('tiles').children, cardNodes = $('cards').children;
     // Mirrored, the screen's left is the way forward: ← goes to the next one, and in the shelf's and the inputs' editors
     // to a later place (the rows they order run from the right). Settings' values keep their arrows.
-    if (rtl && (st.zone === Z.SHELF || st.zone === Z.CARDS || st.zone === Z.TOP || st.zone === Z.DRAWER || st.zone === Z.APPS || st.zone === Z.EDIT)) dx = -dx;
     switch (st.zone) {
       case Z.SHELF:
         if (dx) st.shelf = Math.max(0, Math.min(shelf.length - 1, st.shelf + dx));
@@ -1671,7 +1545,7 @@
         else if (dx && rowsNow[st.row]) {
           var r = rowsNow[st.row];
           // A row that opens a list opens toward its chevron, which points left when mirrored.
-          if (r.value !== '›') { r.step(rtl && r.opens ? -dx : dx); if (st.zone === Z.SETTINGS) renderSettings(); }
+          if (r.value !== '›') { r.step(dx); if (st.zone === Z.SETTINGS) renderSettings(); }
         }
         break;
       case Z.EDIT:
@@ -1708,10 +1582,9 @@
     if (sheetOpen()) { closeSheets(); return; }
     if (st.zone === Z.DRAWER) { closeDrawer(); return; }
     if (st.zone !== Z.SHELF && shelf.length) { st.zone = Z.SHELF; updateFocus(); return; }
-    TV.back();
   }
 
-  /** The pointer focuses what it's over (the Magic Remote, or a mouse when previewing). */
+  /** The pointer focuses what it's over (a mouse or an air mouse). */
   function hover(node, zone, index) {
     node.onmouseover = function () {
       if (saverOn || (sheetOpen() !== (zone === Z.APPS || zone === Z.SETTINGS || zone === Z.EDIT || zone === Z.LANG || zone === Z.CITY || zone === Z.KEY || zone === Z.ABOUT))) return;
@@ -1760,17 +1633,21 @@
     if (live) {
       Sky.show(document.querySelector(skySaver ? '#ambient .wsky' : '#sky .wsky'), {
         code: Data.weather ? Data.weather.code : null, lat: Prefs.latitude(), lon: Prefs.longitude(), theme: theme,
-        motion: Prefs.skyMotion(), seasons: Prefs.skySeasons(), temp: Data.weather ? Data.weather.temp : null});
+        motion: Prefs.skyMotion(), light: Prefs.skyLight(), seasons: Prefs.skySeasons(), temp: Data.weather ? Data.weather.temp : null});
     } else {
       Sky.hide();
     }
     var night = live ? theme === 'dark' || (theme !== 'light' && Sky.lightText()) : Data.isNight(Date.now());
     setClass(body, 'night', night);
+    // The big clock's text follows the sky right behind it (the Light and Dark themes hold it at day or at night)
+    setClass(body, 'clock-light', live && (theme === 'dark' || (theme !== 'light' && Sky.clockLight())));
     if (night === lastNight) return;
     lastNight = night;
     document.documentElement.style.background = night ? '#0B0B0D' : '';
     try { localStorage.setItem('fmtv.night', night ? 'true' : 'false'); } catch (e) {}   // for index.html, next start
   }
+
+  Sky.onChange(checkNight);   // the sky moved on by itself (dusk, a new weather): the text follows at once
 
   var saverOn = false, idleAt = Date.now(), saverIndex = 0, saverTimer = 0, saverPick = null, SAVER_AFTER = 5 * 60000;
 
@@ -1917,21 +1794,21 @@
     else if (k === TV.keys.up) move(0, -1);
     else if (k === TV.keys.down) move(0, 1);
     else if (k === TV.keys.ok) activate();
-    else if (k === TV.keys.back || k === 27 || k === 8) back();
+    else if (k === TV.keys.back || k === 27 || k === 8 || k === 166) back();   // 166: BrowserBack (CEC's Back)
     else return;
     e.preventDefault();
   });
   document.addEventListener('mousemove', function () { poke(); });
 
   /**
-   * In a text field, the keys type (← → move in the text, Delete erases). OK or the keyboard's Done searches (or saves); Back,
-   * its Cancel or ↑ ↓ leave the field. Samsung's keyboard sends Done as 65376 and Cancel as 65385. True: handled here.
+   * In a text field, the keys type (← → move in the text, Delete erases). OK searches (or saves); Back
+   * or ↑ ↓ leave the field. True: handled here.
    */
   function typing(k) {
     var sheet = st.zone === Z.CITY ? 'citypick' : st.zone === Z.KEY ? 'keypick' : '';
     if (!sheet || !typingIn(sheet)) return false;
-    if (k === TV.keys.ok || k === 65376) { if (st.zone === Z.CITY) searchCity(); else saveKey(); }
-    else if (k === TV.keys.back || k === 27 || k === 65385) { closeField(sheet); updateFocus(); }
+    if (k === TV.keys.ok) { if (st.zone === Z.CITY) searchCity(); else saveKey(); }
+    else if (k === TV.keys.back || k === 27) { closeField(sheet); updateFocus(); }
     else if (k === TV.keys.up || k === TV.keys.down) { closeField(sheet); move(0, k === TV.keys.up ? -1 : 1); }
     return true;   // anything else types into the field
   }
@@ -1940,7 +1817,6 @@
 
   function renderAll() {
     renderTop();
-    renderQuotes();
     cards = [];
     renderCards();
     renderShelf();
@@ -1960,7 +1836,6 @@
   }
 
   function loadApps(done) {
-    TV.returnHome(Prefs.homeReturns());
     TV.apps(function (list) {
       apps = list.filter(function (a) { return !hidden(a); });
       Data.setApps(apps);
@@ -1972,21 +1847,7 @@
     });
   }
 
-  /** Back to the home screen (the app was opened again): the shelf, everything closed, the first tab at its first pick. */
-  function reset() {
-    hideSaver();
-    hideAmbient();
-    closeSheets();
-    st.zone = Z.SHELF;
-    st.shelf = 0;
-    st.card = 0;
-    selectTab(0);
-    updateFocus();
-    restInDrawer();   // drawer_first: out again at once, not only after the TV lists its apps
-  }
-
   Data.onChange(function () {
-    renderQuotes();
     renderCards();
     renderPanels();
     checkNight();
@@ -2000,22 +1861,7 @@
     updateFocus();
   }
 
-  /**
-   * Samsung, behind another app: a build with samsung_home_button keeps the page running there (the others are paused
-   * by the TV), and nothing is fetched or drawn for a screen nobody sees; coming back catches up (visibilitychange).
-   */
-  function resting() { return TV.name === 'tizen' && document.hidden; }
-
-  function reopened() {
-    // LG: with handlesRelaunch the app has to come to the front itself, or opening it again while it runs shows nothing.
-    if (window.PalmSystem && window.PalmSystem.activate) window.PalmSystem.activate();
-    reset();
-    loadApps(function () { renderShelf(); renderDrawer(); restInDrawer(); Data.refresh(); });
-  }
-
   window.addEventListener('resize', fit);
-  document.addEventListener('webOSRelaunch', reopened);   // LG: opened again while running
-  window.addEventListener('appcontrol', reopened);        // Samsung: the same
   document.addEventListener('visibilitychange', function () {
     // Going behind another app or coming back, the screensaver goes: coming back (Back from Netflix, say, which is no
     // relaunch) shows the home screen, never a screensaver that started while the app was out of sight.
@@ -2023,17 +1869,13 @@
     hideAmbient();
     if (document.hidden) return;
     idleAt = Date.now();
-    TV.noteChannel();   // back from the viewer: the antenna channel it played, for Live TV
-    if (TV.name === 'tizen') { renderClock(); checkNight(); applyDim(); }   // what resting() left as it was
+    renderClock();
     loadApps(function () { renderShelf(); renderDrawer(); updateFocus(); Data.refresh(); });
   });
 
   I18N.set(Prefs.language());
-  direction();
   I18N.setClock(Prefs.clockFormat());
   checkNight();   // now, from the last forecast: not after the TV lists its apps, with the day look until then
-  // LG's screensaver waits only when ours will show: not under a sheet (ours waits there), and not without photos.
-  TV.holdScreenSaver(function () { return !sheetOpen() && (saverMode() !== 'photos' || saverPhotos().length > 0); });
   fit();
   renderTop();
   applyDim();
@@ -2044,7 +1886,7 @@
     Data.refresh();
   });
   setInterval(function () {
-    if (resting()) return;
+    if (document.hidden) return;   // behind an app: nothing to fetch or draw; coming back catches up
     checkNight();
     Data.refresh();
     applyDim();   // automatic: medium from 22:00, off again at 07:00

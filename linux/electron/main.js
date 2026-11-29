@@ -29,6 +29,11 @@ const PADKEYS = path.join(LINUX, 'padkeys.py');
 // The system's settings, opened like an app so the home screen steps aside for them.
 const SETTINGS = launcher.onPath('gnome-control-center') ? {id: 'settings', exec: ['gnome-control-center']} : null;
 
+// The GPU rasterizes the page, and the sky's canvas reaches the screen without a copy. The live sky paces its own
+// frames (web/sky.js); hidden behind an app, the page draws nothing (backgroundThrottling, on by default).
+app.commandLine.appendSwitch('enable-gpu-rasterization');
+app.commandLine.appendSwitch('enable-zero-copy');
+
 // After an app starts, the home screen waits this long before hiding, so the desktop doesn't show while it opens.
 const HIDE_AFTER = 1500;
 
@@ -52,7 +57,8 @@ function createWindow() {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      backgroundThrottling: true
     }
   });
   win.once('ready-to-show', () => win.show());

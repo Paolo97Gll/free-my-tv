@@ -1,10 +1,9 @@
 /*
- * On-screen text in the viewer's language, from the Android app's catalogues (app/assets/i18n/<lang>.json, packed into
- * i18n.js by tools/webapp.py), keyed by the English text in the code: tr('Live TV'). A key "context|Text" is "Text" where
+ * On-screen text in the viewer's language, from the catalogues in web/i18n/<lang>.json (English is the code itself, Italian the reference translation; packed into i18n.js by
+ * linux/build.py), keyed by the English text in the code: tr('Live TV'). A key "context|Text" is "Text" where
  * a language needs another word. Text built at runtime is a pattern with named placeholders: trf('{n} min ago', {n: 12});
  * a count is plural('plural|one:{n} season|other:{n} seasons', 3); a date or time is formatDate('format|h:mm a', at).
- * tools/translate.py keeps the catalogues in step with this code and the Android app's.
- * Written for the Chromium of older TVs (webOS 3, Tizen 3): ES5, and Intl only where it's there.
+ * tools/translate.py keeps the catalogues in step with this code.
  */
 var I18N = (function () {
   'use strict';
@@ -14,64 +13,19 @@ var I18N = (function () {
   var has = Object.prototype.hasOwnProperty;
 
   /** The usual country for each language's dates and numbers, when the TV itself is in another language. */
-  var REGIONS = {pt: 'BR', es: 'ES', de: 'DE', fr: 'FR', it: 'IT', nl: 'NL', pl: 'PL', sv: 'SE', da: 'DK', nb: 'NO',
-    fi: 'FI', cs: 'CZ', sk: 'SK', ro: 'RO', tr: 'TR', ru: 'RU', uk: 'UA', el: 'GR', ja: 'JP', ko: 'KR', hi: 'IN', id: 'ID', vi: 'VN', th: 'TH',
-    ar: 'SA'};
+  var REGIONS = {it: 'IT'};
 
-  /** Languages written right to left: the home screen is mirrored for them (home.js). */
-  var RTL = {ar: true, he: true, fa: true, ur: true};
+  /** Each language in its own name, for TVs without Intl.DisplayNames. */
+  var NAMES = {en: 'English', it: 'Italiano'};
 
-  /** Each language in its own name, for TVs without Intl.DisplayNames (Chromium before 81). */
-  var NAMES = {en: 'English', pt: 'Português', es: 'Español', de: 'Deutsch', fr: 'Français', it: 'Italiano',
-    nl: 'Nederlands', pl: 'Polski', sv: 'Svenska', da: 'Dansk', nb: 'Norsk bokmål', fi: 'Suomi', cs: 'Čeština', sk: 'Slovenčina',
-    ro: 'Română', tr: 'Türkçe', ru: 'Русский', uk: 'Українська', el: 'Ελληνικά', ja: '日本語', ko: '한국어',
-    'zh-CN': '简体中文', 'zh-TW': '繁體中文', hi: 'हिन्दी', id: 'Indonesia', vi: 'Tiếng Việt', th: 'ไทย', ar: 'العربية'};
-
-  /**
-   * The CLDR plural category of a whole number, for TVs without Intl.PluralRules (Chromium before 63). Only the
-   * languages whose catalogues use more than "one" and "other" need a rule; the rest are one for 1, else other.
-   */
-  var PLURALS = {
-    ru: slavic,
-    uk: slavic,
-    pl: function (n) {
-      var t = n % 10, h = n % 100;
-      return n === 1 ? 'one' : t >= 2 && t <= 4 && (h < 12 || h > 14) ? 'few' : 'many';
-    },
-    cs: function (n) { return n === 1 ? 'one' : n >= 2 && n <= 4 ? 'few' : 'other'; },
-    sk: function (n) { return n === 1 ? 'one' : n >= 2 && n <= 4 ? 'few' : 'other'; },
-    ro: function (n) { var h = n % 100; return n === 1 ? 'one' : n === 0 || (h >= 1 && h <= 19) ? 'few' : 'other'; },
-    ar: function (n) {
-      var h = n % 100;
-      return n === 0 ? 'zero' : n === 1 ? 'one' : n === 2 ? 'two' : h >= 3 && h <= 10 ? 'few' : h >= 11 ? 'many' : 'other';
-    }
-  };
-
-  function slavic(n) {
-    var t = n % 10, h = n % 100;
-    return t === 1 && h !== 11 ? 'one' : t >= 2 && t <= 4 && (h < 12 || h > 14) ? 'few' : 'many';
-  }
-
-  var ARABIC_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-
-  /** Digits 0-9 written as the language writes them: ٠-٩ in Arabic, as they are elsewhere. */
+  /** Digits as the language writes them: 0-9 in English and Italian. Kept for the callers. */
   function digits(s) {
-    if (base(lang) !== 'ar') return s;
-    return String(s).replace(/[0-9]/g, function (d) { return ARABIC_DIGITS.charAt(+d); });
+    return s;
   }
 
-  var RTL_LETTER = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
-  var LETTER = /[A-Za-z\u00C0-\u024F\u0370-\u052F\u0900-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]|[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/;
-
-  /**
-   * A name from elsewhere (an app, a service, a title, "°C") inside right-to-left text. One that starts left to right
-   * gets left-to-right marks around it, or the signs at its ends change sides: "Disney+" read "+Disney", "°C" read
-   * "C°", and a title's "?" came first. As it is in left-to-right languages, and for an Arabic name.
-   */
+  /** A name from elsewhere (an app, a service, a title, "°C") as it is. Kept for the callers. */
   function ownDirection(s) {
-    if (RTL[base(lang)] !== true || !s) return s;
-    var first = LETTER.exec(s);
-    return first && !RTL_LETTER.test(first[0]) ? '\u200E' + s + '\u200E' : s;
+    return s;
   }
 
   /** The text for this English key in the current language (the English itself when there is none). */
@@ -105,10 +59,10 @@ var I18N = (function () {
     return (chosen !== null ? chosen : other !== null ? other : last).replace(/\{n\}/g, digits(String(n)));
   }
 
+  /** Without Intl.PluralRules (Chromium before 63): English and Italian have "one" for 1 and "other" for the rest. */
   function pluralOf(n) {
     if (pluralRules) return pluralRules.select(n);
-    var rule = PLURALS[base(lang)];
-    return rule ? rule(Math.abs(n)) : n === 1 ? 'one' : 'other';
+    return n === 1 ? 'one' : 'other';
   }
 
   // MARK: - Dates and times, from the catalogues' SimpleDateFormat patterns
@@ -171,7 +125,7 @@ var I18N = (function () {
     switch (ch) {
       case 'y': return n === 2 ? pad(d.getFullYear() % 100, 2) : pad(d.getFullYear(), n);
       case 'M': case 'L':
-        if (n >= 4) return NO_INTL ? own('months', d.getMonth()) : month(d, loc, ch === 'M');
+        if (n >= 4) return NO_INTL ? own('months', d.getMonth()) : month(d, loc);
         return n === 3 ? (NO_INTL ? own('shortMonths', d.getMonth()) : name(d, loc, {month: 'short'})) : pad(d.getMonth() + 1, n);
       case 'd': return pad(d.getDate(), n);
       case 'E': return NO_INTL ? own(n >= 4 ? 'weekdays' : 'shortWeekdays', d.getDay()) : name(d, loc, {weekday: n >= 4 ? 'long' : 'short'});
@@ -206,43 +160,30 @@ var I18N = (function () {
     return I18N.dateNames ? I18N.dateNames(kind)[i] : String(i + 1);
   }
 
-  /**
-   * The month's full name. Next to a day ("MMMM", the format form) some languages decline it, as Java does: "21 октября",
-   * not "октябрь". That form is the TV's own "day month" text without the day, unless the plain name is a word of it
-   * ("21 de octubre" → "octubre").
-   */
-  function month(d, loc, withDay) {
-    var plain = name(d, loc, {month: 'long'});
-    if (!withDay) return plain;
-    var both = name(d, loc, {month: 'long', day: 'numeric'});
-    var rest = both.replace(new RegExp('(^|\\s)' + d.getDate() + '\\.?(?=\\s|$)'), ' ').replace(/^\s+|\s+$/g, '');
-    if (!rest || rest === both) return plain;
-    var words = rest.split(/\s+/);
-    for (var i = 0; i < words.length; i++) if (words[i] === plain) return plain;
-    return rest;
+  /** The month's full name. */
+  function month(d, loc) {
+    return name(d, loc, {month: 'long'});
   }
 
-  /** AM or PM in the language ("오후" in Korean), where the TV's Intl can say it. */
+  /** AM or PM in the language, where the TV's Intl can say it. */
   function dayPeriod(d, loc) {
     try {
       var parts = new Intl.DateTimeFormat(loc, {hour: 'numeric', hour12: true}).formatToParts(d);
       for (var i = 0; i < parts.length; i++) if (parts[i].type === 'dayPeriod') return parts[i].value;
     } catch (e) { /* older Chromium: no formatToParts */ }
-    // Chromium before 57 (webOS 3 and 4, Tizen 3 and 4) and Tizen 2: Arabic's own letters, not "PM" in an Arabic clock.
-    if (base(lang) === 'ar') return d.getHours() < 12 ? 'ص' : 'م';
     return d.getHours() < 12 ? 'AM' : 'PM';
   }
 
   // MARK: - Picking the language
 
-  /** "en" and every language with a catalogue, sorted by code. */
+  /** "en" and every language with a catalogue ("it"), sorted by code. */
   function languages() {
     var all = ['en'];
     for (var code in CATALOGUES) if (has.call(CATALOGUES, code)) all.push(code);
     return all.sort();
   }
 
-  /** The language's own name: "Português", "Deutsch", "日本語". */
+  /** The language's own name: "English", "Italiano". */
   function languageName(code) {
     if (has.call(NAMES, code)) return NAMES[code];
     try {
@@ -253,16 +194,13 @@ var I18N = (function () {
     }
   }
 
-  /** The catalogue for a setting ("auto", "fr", "pt-BR"…), or for the TV's language with "auto"; else "en". */
+  /** The catalogue for a setting ("auto", "it", "it-IT"…), or for the TV's language with "auto"; "en" when that is neither. */
   function resolve(setting) {
     if (setting && setting !== 'auto') {
       var code = match(setting.replace('_', '-'));
       if (code) return code;
     }
     var tv = (navigator.language || 'en').replace('_', '-');
-    // Taiwan, Hong Kong and Macau write Traditional Chinese: never the Simplified catalogue there (unless the TV
-    // itself is set to Simplified, zh-Hans-HK).
-    if (base(tv) === 'zh' && !/-Hans\b/i.test(tv) && /-(Hant|TW|HK|MO)\b/i.test(tv)) return CATALOGUES['zh-TW'] ? 'zh-TW' : 'en';
     return match(base(tv)) || 'en';
   }
 
@@ -273,21 +211,14 @@ var I18N = (function () {
     return null;
   }
 
-  /** The language without its country ("zh" for "zh-CN"), with Java's old codes for Indonesian and Hebrew, and Norwegian. */
+  /** The language without its country ("it" for "it-CH"). */
   function base(code) {
-    var l = code.split('-')[0].toLowerCase();
-    return l === 'in' ? 'id' : l === 'iw' ? 'he' : l === 'no' || l === 'nn' ? 'nb' : l;
+    return code.split('-')[0].toLowerCase();
   }
 
-  /**
-   * The BCP 47 tag for dates and numbers: the TV's own country when it is in this language (es-MX, de-AT…), in the
-   * catalogue's language, so a TV in Nynorsk (nn-NO), which gets the Bokmål text, gets Bokmål dates (nb-NO) too.
-   */
+  /** The BCP 47 tag for dates and numbers: the TV's own country when it is in this language (it-CH…). */
   function localeOf(code) {
     if (code === 'en') return 'en-US';
-    if (code === 'pt') return 'pt-BR';
-    // Gregorian dates (ar-SA alone gives the Hijri calendar), with the Arabic digits ٠-٩.
-    if (code === 'ar') return 'ar-SA-u-ca-gregory-nu-arab';
     if (code.indexOf('-') > 0) return code;
     var tv = navigator.language || '';
     if (base(tv) === code && tv.indexOf('-') > 0) return code + tv.substring(tv.indexOf('-'));
@@ -303,13 +234,11 @@ var I18N = (function () {
       try { pluralRules = new Intl.PluralRules(locale); } catch (e) { pluralRules = null; }
       document.documentElement.lang = locale;
     },
-    /** The catalogue in use: "en", "pt", "zh-CN"… */
+    /** The catalogue in use: "en" or "it". */
     get lang() { return lang; },
-    /** True for a language written right to left. */
-    get rtl() { return RTL[base(lang)] === true; },
-    /** The language without its country, as TMDB names it ("zh" for "zh-CN"). */
+    /** The language without its country, as TMDB names it. */
     get base() { return base(lang); },
-    /** BCP 47 tag for dates and numbers (Arabic's carries its calendar and digits: "-u-ca-gregory-nu-arab"). */
+    /** BCP 47 tag for dates and numbers ("en-US", "it-IT"). */
     locale: function () { return locale; },
     languages: languages,
     languageName: languageName,

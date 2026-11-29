@@ -1,6 +1,6 @@
 /*
- * The first top button's setting (Home Settings > Live TV button, web/ on LG and Samsung): the choice kept on the TV
- * is checked, and anything unexpected falls back to Live TV. Run by tools/test-web.sh.
+ * The home screen's settings (web/data.js's Prefs): the choice kept on the TV
+ * is checked, and anything unexpected falls back to Live TV. Run by tools/check.sh.
  */
 'use strict';
 var fs = require('fs'), path = require('path'), vm = require('vm');
@@ -70,11 +70,6 @@ switched.setServiceOff('netflix', false);
 expect(switched.serviceOff('netflix'), false, 'switched on on the TV');
 expect(switched.serviceOff('appletv'), true, 'the rest of hide_services stays off');
 expect(hide.hideServices.length, 2, 'the build\'s list is not changed');
-// Samsung's Home button row: on in a build made with samsung_home_button, until turned off on the TV.
-expect(prefs({}).homeReturns(), false, 'Home stays with the TV');
-expect(prefs({}, {homeButton: true}).homeReturns(), true, 'samsung_home_button from the build');
-expect(prefs({homeReturns: false}, {homeButton: true}).homeReturns(), false, 'turned off on the TV');
-expect(prefs({homeReturns: 'yes'}).homeReturns(), false, 'not a boolean');
 
 if (failures) process.exit(1);
 console.log('WebPrefsTest: all checks passed.');

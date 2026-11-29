@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""Translation catalogues for the Android app and the LG/Samsung web app (app/assets/i18n/<lang>.json).
+"""Translation catalogues for the home screen (web/i18n/<lang>.json).
 
     python3 tools/translate.py                 # extract en.json from the code, report what each language lacks
     python3 tools/translate.py --fill          # also translate the missing strings (needs ANTHROPIC_API_KEY)
-    python3 tools/translate.py --fill --lang pt   # a hand-translated language (HAND): filled only when named
+    python3 tools/translate.py --fill --lang it   # a hand-translated language (HAND): filled only when named
     python3 tools/translate.py --fill --lang fr --model claude-haiku-5-5
     python3 tools/translate.py --check         # validate all catalogues without writing anything
     python3 tools/translate.py --prune         # also remove keys the code no longer uses
     python3 tools/translate.py --new fr        # start a catalogue for a new language (then --fill --lang fr)
 
-The English text in the code is the source: every Ui.tr("...") / Ui.trf("...", ...) / Ui.plural("...", n) call (the
-first argument), plus Ui.datePattern("format|..."), and in web/ the same calls without "Ui." (tr, trf, plural and
-formatDate; tools/webapp.py packs the keys the web app uses into its i18n.js). en.json maps each key to its English
+The English text in the code is the source: every tr("..."), trf("...", ...), plural("...", n) and formatDate("format|...")
+call in web/ (the first argument; linux/build.py packs the catalogues into the app's i18n.js). en.json maps each key to its English
 text: a key "context|Text" is "Text" in a given context (a word that needs another translation there), and "{name}"
-is a placeholder filled at runtime. A key "plural|one:{n} season|other:{n} seasons" (Ui.plural) is a count: each language
+is a placeholder filled at runtime. A key "plural|one:{n} season|other:{n} seasons" is a count: each language
 gives one form per plural category it uses (CLDR: zero, one, two, few, many, other). Each <lang>.json maps the same keys
 to that language.
 
@@ -21,7 +20,7 @@ to that language.
 and only the ones a catalogue lacks (or whose placeholders don't match the English). Every translation it gets back
 is kept in tools/.i18n-cache.json under a hash of its key (context + English), so the same text is never sent twice.
 Without ANTHROPIC_API_KEY it only reports, and exits with 1 when a catalogue is incomplete. Standard library only.
-The languages in HAND are translated by hand (the reference catalogues): --fill reports what they lack but doesn't
+The languages in HAND (Italian, the reference catalogue) are translated by hand: --fill reports what they lack but doesn't
 fill it unless --lang names the language.
 """
 import argparse
@@ -34,13 +33,11 @@ import urllib.error
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.path.join(ROOT, "app", "src")
 WEB = os.path.join(ROOT, "web")
-I18N = os.path.join(ROOT, "app", "assets", "i18n")
+I18N = os.path.join(ROOT, "web", "i18n")
 CACHE = os.path.join(ROOT, "tools", ".i18n-cache.json")   # translations made with --fill, by hash (not committed)
 DEFAULT_MODEL = "claude-haiku-5-5"
-HAND = {"pt", "es", "de", "ru", "th", "tr"}   # hand translations: --fill leaves them to a person unless --lang names one
-CALL = re.compile(r"\bUi\.(trf?|plural|datePattern)\(")
+HAND = {"it"}   # hand translations: --fill leaves them to a person unless --lang names one
 WEB_CALL = re.compile(r"(?:(?<![\w.$])|(?<=\bI18N\.))(trf?|plural|formatDate)\(")
 PLURAL_FORM = re.compile(r"^(zero|one|two|few|many|other):")
 PLACEHOLDER = re.compile(r"\{[a-zA-Z_][a-zA-Z_0-9]*\}")
@@ -48,7 +45,7 @@ PLACEHOLDER = re.compile(r"\{[a-zA-Z_][a-zA-Z_0-9]*\}")
 
 # MARK: - Extraction
 
-def java_args(text, start):
+def call_args(text, start):
     """Splits the arguments of the call whose '(' ends at start; returns (list of raw args, end index)."""
     args, depth, i, cur = [], 0, start, []
     while i < len(text):
@@ -88,7 +85,7 @@ LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 JS_LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"|\'((?:[^\'\\]|\\.)*)\'')
 
 
-def java_string(arg, literal=LITERAL):
+def literal_value(arg, literal=LITERAL):
     """The value of an argument made only of string literals joined with +, else None."""
     rest, out = arg.strip(), []
     while rest:
@@ -108,24 +105,7 @@ def java_string(arg, literal=LITERAL):
 
 def calls():
     """Every translatable call in the code: yields (file, line, kind, [argument values or None])."""
-    yield from java_calls()
     yield from web_calls()
-
-
-def java_calls():
-    for dirpath, _, files in os.walk(SRC):
-        for name in sorted(files):
-            if not name.endswith(".java"):
-                continue
-            path = os.path.join(dirpath, name)
-            text = open(path, encoding="utf-8").read()
-            for m in CALL.finditer(text):
-                line = text.count("\n", 0, m.start()) + 1
-                prefix = text[text.rfind("\n", 0, m.start()) + 1:m.start()].lstrip()
-                if prefix.startswith(("*", "//", "/*")):
-                    continue   # an example in a comment
-                args, _ = java_args(text, m.end())
-                yield os.path.relpath(path, ROOT), line, m.group(1), [java_string(a) for a in args]
 
 
 def web_calls():
@@ -139,8 +119,8 @@ def web_calls():
             prefix = text[text.rfind("\n", 0, m.start()) + 1:m.start()].lstrip()
             if prefix.startswith(("*", "//", "/*")) or prefix.endswith("function "):
                 continue
-            args, _ = java_args(text, m.end())
-            yield os.path.relpath(path, ROOT), line, m.group(1), [java_string(a, JS_LITERAL) for a in args]
+            args, _ = call_args(text, m.end())
+            yield os.path.relpath(path, ROOT), line, m.group(1), [literal_value(a, JS_LITERAL) for a in args]
 
 
 def web_keys():

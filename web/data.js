@@ -2,9 +2,9 @@
  * What the home screen shows, kept in localStorage so it opens with numbers:
  *  - the picks: what's trending this week and recent releases, only from the streaming apps on this TV (TMDB, with
  *    the person's own free key from config.properties), 3 per hour (up to 6 in Home Settings);
- *  - weather, sunrise and sunset (Open-Meteo, every 30 min) and optional crypto prices (Binance, every 5 min).
+ *  - weather, sunrise and sunset (Open-Meteo, every 30 min).
  * Settings changed on the TV (Prefs) win over config.properties, as on Android. Built without a city (--generic), the
- * TV's time zone gives the city, and its country the currency and the region (zones.js).
+ * TV's time zone gives the city, and its country the region (zones.js).
  */
 var CONFIG = window.CONFIG || {};
 
@@ -32,7 +32,6 @@ I18N.dateNames = function (kind) {
 
 var Place = (function () {
   'use strict';
-  var EURO = /^(AT|BE|BG|CY|DE|EE|ES|FI|FR|GR|HR|IE|IT|LT|LU|LV|MT|NL|PT|SI|SK)$/;
 
   /** A time zone's main city: {country, lat, lon, name}, or null. */
   function zone(name) {
@@ -50,7 +49,6 @@ var Place = (function () {
     lon: set ? CONFIG.longitude : tz ? tz.lon : '-74.0060',
     city: CONFIG.city || (!set && tz ? tz.name : ''),
     country: country,
-    currency: (CONFIG.currency || (country === 'BR' ? 'BRL' : EURO.test(country) ? 'EUR' : 'USD')).toUpperCase(),
     /** Fahrenheit for TVs in the US (by their time zone, or their language when it doesn't tell). */
     fahrenheit: tz ? tz.country === 'US' : /-US$/i.test(navigator.language || '')
   };
@@ -73,6 +71,8 @@ var Prefs = (function () {
     background: function () { return pick('background', CONFIG.background || 'ink') === 'picks' ? 'picks' : 'ink'; },
     /** The live backgrounds move (clouds, rain, snow, stars); false keeps them still (Home Settings > Motion). */
     skyMotion: function () { return pick('skyMotion', CONFIG.skyMotion !== false) !== false; },
+    /** Lighter animations: the live sky at 24 fps at most, falling leaves, petals and fireflies at 15. */
+    skyLight: function () { return pick('skyLight', CONFIG.skyLight === true) === true; },
     /** The live backgrounds follow the seasons (colors, petals, fireflies, leaves, frost); false leaves them out. */
     skySeasons: function () { return pick('skySeasons', CONFIG.skySeasons !== false) !== false; },
     /** OK on the screensaver opens the title it shows, in its app; any other key only closes it (off by default). */
@@ -85,8 +85,6 @@ var Prefs = (function () {
     dim: function () { return pick('dim', 'off'); },
     /** The weather card's forecast: 'hours' (the next 6 hours) or 'days' (the next 5 days). */
     forecast: function () { return pick('forecast', 'hours') === 'days' ? 'days' : 'hours'; },
-    quotes: function () { return pick('quotes', CONFIG.showCrypto !== false); },
-    coin: function (i) { var c = pick('coins', null); return c ? c[i] !== false : true; },
     /** Picks per tab: 3 (as it was) up to 6. */
     cards: function () { var n = pick('cards', 3); return n < 3 ? 3 : n > 6 ? 6 : n; },
     /** Cartoons and anime out of the picks (Home Settings), or config.properties' hide_animation. */
@@ -110,7 +108,6 @@ var Prefs = (function () {
       if (off) list.push(key);
       this.set('servicesOff', list);
     },
-    openPicks: function () { return pick('openPicks', CONFIG.openPicksIn === 'nuvio' ? 'nuvio' : 'apps'); },
     /** The input the first top button opens, picked on the TV (Home Settings > Live TV button): 'live' (Live TV)
      * or 'hdmi1'..'hdmi4'. */
     boxInput: function () {
@@ -128,21 +125,13 @@ var Prefs = (function () {
       var a = pick('inputsHidden', null);
       return a instanceof Array ? a : (this.liveInput() ? [] : ['live']);
     },
-    /** Samsung: Home pressed in an app opened from here brings Free My TV back (a build with samsung_home_button, until
-     * turned off on the TV; otherwise Smart Hub's Home). */
-    homeReturns: function () { return pick('homeReturns', CONFIG.homeButton === true) === true; },
     /** Home Settings > Clock: '24' or '12', or 'auto' for the language's own; config.properties' clock_format until
      * it's picked on the TV. */
     clockFormat: function () {
       var c = String(pick('clockFormat', CONFIG.clockFormat));
       return c === '24' || c === '12' ? c : 'auto';
     },
-    set: function (name, value) { v[name] = value; save(); this.version++; },
-    setCoin: function (i, on) {
-      var c = (pick('coins', null) || [true, true, true, true]).slice();
-      c[i] = on;
-      this.set('coins', c);
-    }
+    set: function (name, value) { v[name] = value; save(); this.version++; }
   };
 })();
 
@@ -171,21 +160,8 @@ var Data = (function () {
     x.send();
   }
 
-  /**
-   * Open-Meteo, over plain http where https fails: its certificate chains to Let's Encrypt's ISRG root, which 2015 and
-   * 2016 TVs (Tizen 2.3 and 2.4) don't trust. Only the city's coordinates and the forecast go in the clear. Each call
-   * tries https first, so a newer TV whose request once timed out doesn't stay on http.
-   */
-  function getMeteo(path, done) {
-    get('https://' + path, {}, function (err, body) {
-      // A certificate the TV doesn't trust ends as a network error: status 0, or onerror.
-      if (err && /^(no connection|HTTP 0)$/.test(err.message)) {
-        get('http://' + path, {}, done);
-        return;
-      }
-      done(err, body);
-    });
-  }
+  /** Open-Meteo, always over https. */
+  function getMeteo(path, done) { get('https://' + path, {}, done); }
 
   var listeners = [];
   function changed() { for (var i = 0; i < listeners.length; i++) listeners[i](); }
@@ -333,122 +309,6 @@ var Data = (function () {
     });
   }
 
-  // MARK: - Prices
-
-  var COINS = ['BTC', 'ETH', 'SOL', 'USDT'];
-  var CURRENCY = Place.currency;
-  /** A currency Binance lists no pairs in (COP, MXN...): the coins come in USDT and convert with USDT<currency>. */
-  var FX = 'USDT' + CURRENCY, inFx = false;
-  var QUOTE = CURRENCY === 'USD' ? 'USDT' : CURRENCY;
-  /** Binance refuses the whole request when it has no pairs in the currency (INR...): the prices go in dollars then. */
-  function inDollars() {
-    store('dollarsFor', CURRENCY);
-    CURRENCY = 'USD';
-    QUOTE = 'USDT';
-    inFx = false;   // dollars, not USDT converted: no USDT<currency> in the request any more
-  }
-  /** No direct pairs: USDT first, dollars only when Binance lists no USDT<currency> pair either. */
-  function fromUsdt() {
-    inFx = true;
-    QUOTE = 'USDT';
-  }
-  /** A pair with no trade for a day: Binance halted it and keeps answering with the frozen last price (AUD since 2026-10-06). */
-  function halted(list) {
-    for (var i = 0; list && i < list.length; i++) if (list[i].closeTime > 0 && Date.now() - list[i].closeTime > 864e5) return true;
-    return false;
-  }
-  if (stored('dollarsFor') === CURRENCY && CURRENCY !== 'USD') {
-    CURRENCY = 'USD';
-    QUOTE = 'USDT';
-  } else if (stored('fxFor') === CURRENCY && CURRENCY !== 'USD') {
-    fromUsdt();
-  }
-  var prices = [NaN, NaN, NaN, NaN], changes = [NaN, NaN, NaN, NaN], pricesAt = 0, fetchingPrices = false;
-
-  /** The dollar card shows the USDT rate when there is one to show (reais, or a currency converted from USDT). */
-  function dollarRow() {
-    return CURRENCY !== 'USD' && (CURRENCY === 'BRL' || inFx);
-  }
-
-  /** Indexes in COINS of the coins that are on (and the dollar where there's a rate for it). */
-  function activeCoins() {
-    var out = [];
-    if (!Prefs.quotes()) return out;
-    for (var i = 0; i < COINS.length; i++) if (Prefs.coin(i) && (i < 3 || dollarRow())) out.push(i);
-    return out;
-  }
-
-  function parsePrices(list) {
-    var found = 0, fx = NaN, fxOpen = NaN, got = [false, false, false, false];
-    for (var i = 0; list && i < list.length; i++) {
-      if (inFx && list[i].symbol === FX) {
-        fx = parseFloat(list[i].lastPrice);
-        fxOpen = parseFloat(list[i].openPrice);
-        continue;
-      }
-      for (var k = 0; k < COINS.length; k++) {
-        if (list[i].symbol !== COINS[k] + QUOTE) continue;
-        found++;
-        var last = parseFloat(list[i].lastPrice), open = parseFloat(list[i].openPrice);
-        prices[k] = last;
-        changes[k] = open > 0 ? (last - open) / open * 100 : NaN;
-        got[k] = true;
-      }
-    }
-    if (inFx) {
-      if (!(fx > 0)) return 0;   // no rate in the answer: as for any answer without prices
-      for (var c = 0; c < 3; c++) if (got[c]) prices[c] *= fx;
-      prices[3] = fx;
-      changes[3] = fxOpen > 0 ? (fx - fxOpen) / fxOpen * 100 : NaN;
-      return found + 1;
-    }
-    return found;
-  }
-
-  (function () {
-    var p = stored('prices');
-    if (p && p.quote === (inFx ? FX : QUOTE) && parsePrices(p.body)) pricesAt = p.at;
-  })();
-
-  function refreshPrices() {
-    var coins = activeCoins(), now = Date.now(), symbols = [];
-    if (!coins.length || fetchingPrices || (now - pricesAt < 5 * 60000 && now >= pricesAt)) return;
-    fetchingPrices = true;
-    for (var i = 0; i < coins.length; i++) if (!(inFx && coins[i] === 3)) symbols.push('%22' + COINS[coins[i]] + QUOTE + '%22');
-    if (inFx) symbols.push('%22' + FX + '%22');
-    var path = '/api/v3/ticker/24hr?type=MINI&symbols=%5B' + symbols.join(',') + '%5D';
-    // Binance.com refuses the US (HTTP 451); Binance.US answers the same call in dollars. data-api.binance.vision is
-    // Binance's own address for public market data, with Binance.com's pairs on another domain and certificate chain:
-    // it answers where a network blocks or intercepts api.binance.com (#375). A refusal skips it.
-    var hosts = ['https://api.binance.com', 'https://data-api.binance.vision', 'https://api.binance.us'];
-    (function next(h, refused) {
-      get(hosts[h] + path, {}, function (err, body) {
-        // A pair Binance doesn't list (HTTP 400): direct pairs, then USDT converted, then dollars, and no further: a
-        // 400 in dollars stops here. Binance.US has only dollar pairs: its 400 counts only where Binance.com refuses
-        // the US (HTTP 451), not after a timeout or a 5xx there.
-        if (err && err.message === 'HTTP 400' && (inFx || QUOTE !== 'USDT') && (h < 2 || refused)) {
-          fetchingPrices = false;
-          if (inFx) inDollars(); else fromUsdt();
-          refreshPrices();
-          return;
-        }
-        // Halted: dollars for this run, not saved like the 400's (the market may open again).
-        if (!err && !inFx && QUOTE !== 'USDT' && halted(body)) { fetchingPrices = false; CURRENCY = 'USD'; QUOTE = 'USDT'; refreshPrices(); return; }
-        if (err || !parsePrices(body)) {
-          var refusal = !!err && err.message === 'HTTP 451';
-          if (h + 1 < hosts.length && !(err && err.message === 'HTTP 400')) next(refusal ? 2 : h + 1, refused || refusal);
-          else fetchingPrices = false;
-          return;
-        }
-        fetchingPrices = false;
-        pricesAt = Date.now();
-        store('prices', {quote: inFx ? FX : QUOTE, body: body, at: pricesAt});
-        if (inFx) store('fxFor', CURRENCY);
-        changed();
-      });
-    })(0);
-  }
-
   // MARK: - Picks (TMDB)
 
   var KEY = Prefs.tmdbKey();
@@ -513,67 +373,6 @@ var Data = (function () {
     get(url, bearer ? {Authorization: 'Bearer ' + key, Accept: 'application/json'} : {Accept: 'application/json'}, done);
   }
 
-  // MARK: - Watchmode: the title's own page in its app (watchmode_key), as on Android (Recs.findLink)
-
-  var WATCHMODE = 'https://api.watchmode.com/v1', wmRefused = false, wmRetryAt = 0;
-  var WM_KEPT = 400;   // links remembered (about 60 KB of the storage the settings and the picks share), the newest ones
-
-  /**
-   * The pick's page in its app: done(web address or ''), within 4 s. Looked up when a pick is opened, not as it's shown:
-   * the web app has no background job, and this keeps the free plan's 2,500 requests a month for what's watched (2
-   * requests a title, then remembered, '' too). Without a key, after a refused key or a failed lookup (10 min), ''.
-   */
-  function titleLink(p, done) {
-    var key = String(CONFIG.watchmodeKey || '').trim();
-    if (!key || wmRefused || !p || !p.app || !(p.id > 0) || Date.now() < wmRetryAt) { done(''); return; }
-    var links = stored('wm') || {}, id = p.kind + ':' + p.id + ':' + p.app;
-    if (typeof links[id] === 'string') { done(links[id]); return; }
-    var answered = false;
-    function answer(link) { if (!answered) { answered = true; done(link); } }
-    setTimeout(function () { answer(''); }, 4000);   // a slow answer opens the app at home; what comes later is kept
-    function keep(link) {
-      links = stored('wm') || {};
-      links[id] = link;
-      var ids = Object.keys(links);   // in the order they were looked up: the oldest go
-      for (var d = 0; d < ids.length - WM_KEPT; d++) delete links[ids[d]];
-      store('wm', links);
-      answer(link);
-    }
-    function failed(e) {
-      if (e && /rejected/.test(e.message)) wmRefused = true;   // get() calls any 401 "rejected the key"
-      else wmRetryAt = Date.now() + 10 * 60000;   // quota or network: not again right away
-      answer('');
-    }
-    var k = '&apiKey=' + encodeURIComponent(key);
-    get(WATCHMODE + '/search/?search_field=tmdb_' + p.kind + '_id&search_value=' + p.id + k, {}, function (e, r) {
-      if (e) { failed(e); return; }
-      var found = r && r.title_results && r.title_results[0];
-      if (!found) { keep(''); return; }
-      get(WATCHMODE + '/title/' + found.id + '/sources/?regions=' + REGION + k, {}, function (e2, sources) {
-        if (e2) { failed(e2); return; }
-        keep(sourceLink(sources || [], p.app));
-      });
-    });
-  }
-
-  /** The subscription's https page among Watchmode's sources for the service with this key ("netflix"), or ''. */
-  function sourceLink(sources, app) {
-    var want = '';
-    for (var s = 0; s < SERVICES.length; s++) if (SERVICES[s][1] === app) want = SERVICES[s][0].replace(/ /g, '');
-    if (!want) return '';
-    for (var i = 0; i < sources.length; i++) {
-      var words = String(sources[i].name || '').toLowerCase(), name = words.replace(/ /g, '');
-      // Not a channel sold inside another app ("AppleTV+ Amazon Channel", "Paramount+ (Via Amazon Prime)"): that page
-      // opens Amazon's or Apple's app, not the one the pick is for.
-      var resold = name.indexOf('channel') >= 0 || name.indexOf('(via') >= 0;
-      // Max as a word, as for TMDB's providers: Watchmode calls it "HBO Max" again, and Cinemax isn't it.
-      var same = !resold && (want === 'max' ? /\bmax\b/.test(words) : name.indexOf(want) >= 0);
-      var url = String(sources[i].web_url || '');
-      if (same && sources[i].type === 'sub' && url.indexOf('https://') === 0) return url;
-    }
-    return '';
-  }
-
   /** Asks TMDB whether a key works before it's saved: done(error), with error.rejected when TMDB said no. */
   function checkKey(key, done) {
     tmdb('/configuration', function (err) {
@@ -622,11 +421,9 @@ var Data = (function () {
     return out;
   }
 
-  /** TMDB's language, as on Android: Latin American Spanish unless the TV is in Spain, and Germany's German. */
+  /** TMDB's language: language-COUNTRY, as TMDB takes it (it-IT, en-US). */
   function lang() {
-    if (I18N.lang === 'es') return /-ES\b/i.test(navigator.language || '') ? 'es-ES' : 'es-MX';
-    if (I18N.lang === 'de') return 'de-DE';   // TMDB's de-AT and de-CH have few translations of their own
-    return I18N.locale().replace(/-u-.*$/, '');   // language-COUNTRY, as TMDB takes it: not Arabic's calendar and digits
+    return I18N.locale().replace(/-u-.*$/, '');
   }
 
   function day(offset) {
@@ -827,27 +624,15 @@ var Data = (function () {
 
   // MARK: - Formatting
 
-  function fmt(v, digits) {
-    // Old WebKit (Tizen 2) has no Intl: toLocaleString ignores its options and prints every digit, without failing.
-    // English separators there; a per-language table if someone asks.
-    if (typeof Intl === 'undefined') return I18N.digits(v.toFixed(digits).replace(/\B(?=(\d{3})+(?!\d))/g, ','));
-    try { return v.toLocaleString(I18N.locale(), {minimumFractionDigits: digits, maximumFractionDigits: digits}); } catch (e) { return I18N.digits(v.toFixed(digits)); }
-  }
-
-  var SYMBOLS = {USD: '$', BRL: 'R$ ', EUR: '€', GBP: '£', JPY: '¥'};
-
   return {
-    COINS: COINS,
     get city() { return Prefs.city(); },
-    currency: CURRENCY,
     onChange: function (fn) { listeners.push(fn); },
     setApps: function (apps) { installed = apps; },
     appFor: appFor,
-    titleLink: titleLink,
     usable: usable,
     services: services,
-    refresh: function () { refreshWeather(); refreshAir(); refreshPrices(); refreshRecs(); },
-    settingsChanged: function () { pricesAt = 0; refreshPrices(); changed(); },
+    refresh: function () { refreshWeather(); refreshAir(); refreshRecs(); },
+    settingsChanged: function () { changed(); },
     findCity: findCity,
     /** Another city picked: its weather now (none shown until it comes). */
     cityChanged: function () { weather = null; weatherAt = 0; air = null; airAt = 0; airTried = 0; refreshWeather(); refreshAir(); changed(); },
@@ -855,10 +640,6 @@ var Data = (function () {
     get air() { return air; },
     rainIn: rainIn,
     get weatherAt() { return weatherAt; },
-    prices: prices,
-    changes: changes,
-    get pricesAt() { return pricesAt; },
-    activeCoins: activeCoins,
     hasKey: function () { return !!KEY; },
     checkKey: checkKey,
     /** A key typed (or removed) on the TV: the picks come again with it, or go. */
@@ -879,20 +660,6 @@ var Data = (function () {
       return mins < rise || mins >= set;
     },
 
-    compact: function (v) {
-      if (isNaN(v)) return '—';
-      if (v >= 1000000) return fmt(v / 1000000, 2) + 'M';
-      if (v >= 10000) return fmt(v / 1000, 1) + 'k';
-      if (v >= 1000) return fmt(v / 1000, 2) + 'k';
-      if (v >= 100) return fmt(v, 0);
-      return fmt(v, 2);
-    },
-    money: function (v) {
-      var s = SYMBOLS[CURRENCY] || CURRENCY + ' ';
-      if (isNaN(v)) return s + '—';
-      return s + (v >= 1000 ? fmt(v, 0) : fmt(v, 2));
-    },
-    change: function (v) { return isNaN(v) ? '' : (v >= 0 ? '+' : '−') + fmt(Math.abs(v), 1) + '%'; },
     degrees: function (v) {
       if (v === undefined || v === null || isNaN(v)) return '—';
       var unit = Prefs.temperature();
@@ -908,14 +675,6 @@ var Data = (function () {
     },
     /** "5:21 AM", "05:21": the clock, sunrise and sunset. */
     time: function (at) { return formatDate('format|h:mm a', at); },
-    /** "12 min ago" when the data is old (no internet), or empty. */
-    staleness: function (at, every) {
-      if (!at) return '';
-      var age = Date.now() - at;
-      if (age < every * 2) return '';
-      var m = Math.floor(age / 60000), h = Math.floor(m / 60);
-      return m < 60 ? trf('{n} min ago', {n: m}) : trf('{n} h ago', {n: h});
-    },
     condition: function (code, day) {
       if (code === undefined || code === null || code < 0) return '';
       if (code === 0) return day ? tr('Clear') : tr('night|Clear');
@@ -937,7 +696,6 @@ var Data = (function () {
       if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snowflake';
       if (code >= 95) return 'thunderstorm';
       return 'rainy';
-    },
-    coinName: function (i) { return i === 3 ? tr('Dollar') : ['Bitcoin', 'Ethereum', 'Solana'][i]; }
+    }
   };
 })();
