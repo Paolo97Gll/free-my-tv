@@ -3,9 +3,9 @@
  * HDMI-CEC, where the PC has it: the kernel's /dev/cecN, through cec-ctl (v4l-utils).
  *
  * Once the PC has a CEC address, the TV sends it its remote's keys, and the kernel turns them into key presses (its
- * rc-cec keymap: the arrows, OK, Back...), so the home screen and the apps it opens take the TV's remote with nothing
- * more here. This only claims that address (as a playback device named Free My TV) whenever a CEC device shows up,
- * and turns the TV on and onto the PC at start.
+ * rc-cec keymap: the arrows, OK, Back...; linux/udev fixes OK, Return...), so the home screen and the apps it
+ * opens take the TV's remote with nothing more here. This only claims that address (as a playback device named Free
+ * My TV) whenever a CEC device shows up, and turns the TV on and onto the PC at start.
  *
  * Over DisplayPort, CEC needs an adapter that carries it (DP CEC tunneling: Intel, AMD and nouveau drivers; adapters
  * with a Parade PS176/PS186 or MegaChips 2900 chip). Its /dev/cecN only exists while the TV is on (it goes ~1 s after

@@ -80,7 +80,8 @@ adapter it works only with an active adapter that passes CEC on (DP CEC tunnelin
 2900 chip, such as the Club3D CAC-1080 or CableCreation CD0712) on an Intel, AMD or nouveau driver; plain or passive
 adapters don't. With the TV on, `ls /dev/cec*` shows whether the PC has it. If it does, Free My TV turns the TV on and
 onto the PC at start, and the remote's arrows, OK and Back move it and the apps it opens (install.sh keeps CEC through
-the TV's standby). If not, a USB CEC adapter on the HDMI cable (Pulse-Eight's, set up as the kernel's CEC documentation
+the TV's standby, and turns OK, Return, the digits and Channel up and down into keys apps understand: Enter, Esc, 0-9,
+Page up and down). If not, a USB CEC adapter on the HDMI cable (Pulse-Eight's, set up as the kernel's CEC documentation
 says) gives the same `/dev/cec0`.
 
 **Uninstall:** the install writes down everything it changes in `~/.local/state/freemytv/install.log`, as it does it:

@@ -4,3 +4,7 @@
 KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
 # 8BitDo controllers (USB vendor 2dc8), in any mode: their raw HID nodes too, for apps that read controllers that way.
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="2dc8", TAG+="uaccess"
+# The TV's remote over HDMI-CEC: OK, Return, digits, Channel (freemytv-cec.toml). It must run as the rc device comes,
+# before its input device does: libinput reads which keys a device has once, when it opens it, and drops the rest
+# (Esc and the digits aren't in the kernel's rc-cec keymap). A keymap loaded later takes effect at the next login.
+ACTION!="remove", SUBSYSTEM=="rc", ATTR{protocols}=="*cec*", RUN+="/usr/bin/ir-keytable -s $name -w /etc/rc_keymaps/freemytv-cec.toml"

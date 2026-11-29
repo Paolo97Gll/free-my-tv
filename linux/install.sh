@@ -9,9 +9,9 @@
 #
 # It needs Node.js 22.12 or newer with npm (Electron 45 asks for it; Debian 13's own is 20): install it first, from
 # NodeSource for instance. It asks for sudo for the system part: the packages (v4l-utils for cec-ctl, python3-evdev
-# for padkeys.py),
-# the udev rule (linux/udev), uinput loaded at boot, and CEC over DisplayPort kept while the TV sleeps. The app itself
-# runs from this folder: build again (python3 linux/build.py) after changing config.properties or pulling a new version.
+# for padkeys.py), the udev rule (linux/udev: also the TV remote's OK, Return, digits, Channel), uinput loaded at
+# boot, and CEC over DisplayPort kept while the TV sleeps. The app itself runs from this folder: build again
+# (python3 linux/build.py) after changing config.properties or pulling a new version.
 #
 # Everything it changes is written down in ~/.local/state/freemytv/install.log as it happens: the packages that weren't
 # there before (only those go again), the files it made, a copy of any file it replaced, and the kernel setting it
@@ -183,6 +183,7 @@ do_install() {
 
   echo "== System settings"
   put linux/udev/70-freemytv.rules /etc/udev/rules.d/70-freemytv.rules
+  put linux/udev/freemytv-cec.toml /etc/rc_keymaps/freemytv-cec.toml
   echo uinput > "$tmp/uinput.conf"
   put "$tmp/uinput.conf" /etc/modules-load.d/freemytv.conf
   if ! lsmod 2>/dev/null | grep -q '^uinput ' && [ ! -d /sys/module/uinput ]; then
@@ -214,7 +215,7 @@ do_install() {
   echo "Done. Free My TV starts with your session from now on (or now: Free My TV in the app list)."
   echo "What changed is in $LOG; linux/install.sh --uninstall undoes it."
   if ls /dev/cec* >/dev/null 2>&1; then
-    echo "CEC: $(ls /dev/cec* | tr '\n' ' ')"
+    echo "CEC: $(ls /dev/cec* | tr '\n' ' ')(the TV remote's OK, Return and digits work from the next login)"
   else
     echo "CEC: no /dev/cec device: the TV remote needs a CEC-capable adapter (see the README)."
   fi
@@ -251,7 +252,7 @@ do_uninstall() {
   fi
 
   echo "This undoes the Free My TV install:"
-  echo "  - start-up entry and app list entry, udev rule, uinput at boot, the CEC setting"
+  echo "  - start-up entry and app list entry, udev rule, the remote's keymap, uinput at boot, the CEC setting"
   [ ${#packages[@]} -gt 0 ] && echo "  - the packages it installed (${#packages[@]}): ${packages[*]}"
   echo "  - the built app (out/linux) and its downloads (linux/electron/node_modules)"
   $purge && echo "  - Free My TV's data: Home Settings, the TMDB key, ~/.config/freemytv (apps.json)"
