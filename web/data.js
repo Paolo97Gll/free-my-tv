@@ -3,32 +3,10 @@
  *  - the picks: what's trending this week and recent releases, only from the streaming apps on this TV (TMDB, with
  *    the person's own free key from config.properties), 3 per hour (up to 6 in Home Settings);
  *  - weather, sunrise and sunset (Open-Meteo, every 30 min).
- * Settings changed on the TV (Prefs) win over config.properties, as on Android. Built without a city (--generic), the
+ * Settings changed in Home Settings (Prefs) win over config.properties. Built without a city (--generic), the
  * TV's time zone gives the city, and its country the region (zones.js).
  */
 var CONFIG = window.CONFIG || {};
-
-/**
- * Weekday and month names for formatDate on TVs without Intl (strings.js), here where translate.py finds them.
- * "months" is the form next to a day ("28 октября"), as the catalogues' patterns use it.
- */
-I18N.dateNames = function (kind) {
-  if (kind === 'months') {
-    return [tr('monthday|January'), tr('monthday|February'), tr('monthday|March'), tr('monthday|April'),
-      tr('monthday|May'), tr('monthday|June'), tr('monthday|July'), tr('monthday|August'), tr('monthday|September'),
-      tr('monthday|October'), tr('monthday|November'), tr('monthday|December')];
-  }
-  if (kind === 'shortMonths') {
-    return [tr('month|Jan'), tr('month|Feb'), tr('month|Mar'), tr('month|Apr'), tr('month|May'), tr('month|Jun'),
-      tr('month|Jul'), tr('month|Aug'), tr('month|Sep'), tr('month|Oct'), tr('month|Nov'), tr('month|Dec')];
-  }
-  if (kind === 'weekdays') {
-    return [tr('weekday|Sunday'), tr('weekday|Monday'), tr('weekday|Tuesday'), tr('weekday|Wednesday'),
-      tr('weekday|Thursday'), tr('weekday|Friday'), tr('weekday|Saturday')];
-  }
-  return [tr('weekday|Sun'), tr('weekday|Mon'), tr('weekday|Tue'), tr('weekday|Wed'), tr('weekday|Thu'),
-    tr('weekday|Fri'), tr('weekday|Sat')];
-};
 
 var Place = (function () {
   'use strict';
@@ -90,43 +68,26 @@ var Prefs = (function () {
     /** Cartoons and anime out of the picks (Home Settings), or config.properties' hide_animation. */
     hideAnimation: function () { return pick('hideAnimation', CONFIG.hideAnimation === true) === true; },
     shelf: function () { return pick('shelf', null); },
-    /** The shelf_apps of the build that last set the shelf, so a new one wins once over the TV's choice. */
+    /** The shelf_apps of the build that last set the shelf, so a new one wins once over the one picked in Home Settings. */
     shelfConfig: function () { return pick('shelfConfig', ''); },
-    /** The weather's city, picked on the TV (Home Settings → City), or config.properties' (or the time zone's). */
+    /** The weather's city, picked in Home Settings → City, or config.properties' (or the time zone's). */
     city: function () { return pick('city', Place.city); },
     latitude: function () { return pick('latitude', Place.lat); },
     longitude: function () { return pick('longitude', Place.lon); },
-    /** The TMDB key typed on the TV (Home Settings → TMDB key), or config.properties' ('' for none). */
+    /** The TMDB key typed in Home Settings → TMDB key, or config.properties' ('' for none). */
     tmdbKey: function () { return String(pick('tmdbKey', CONFIG.tmdbKey || '')).trim(); },
-    /** True when the key in use was typed on the TV (Remove takes it back to config.properties'). */
+    /** True when the key in use was typed in Home Settings (Remove takes it back to config.properties'). */
     tmdbKeyOnTV: function () { return v.tmdbKey !== undefined; },
     setCity: function (name, lat, lon) { v.city = name; v.latitude = lat; v.longitude = lon; save(); this.version++; },
-    /** Streaming services (keys like "netflix") whose titles are left out of the picks: hide_services until switched on the TV. */
+    /** Streaming services (keys like "netflix") whose titles are left out of the picks: hide_services until switched in Home Settings. */
     serviceOff: function (key) { return pick('servicesOff', CONFIG.hideServices || []).indexOf(key) >= 0; },
     setServiceOff: function (key, off) {
       var list = pick('servicesOff', CONFIG.hideServices || []).filter(function (k) { return k !== key; });
       if (off) list.push(key);
       this.set('servicesOff', list);
     },
-    /** The input the first top button opens, picked on the TV (Home Settings > Live TV button): 'live' (Live TV)
-     * or 'hdmi1'..'hdmi4'. */
-    boxInput: function () {
-      var k = String(pick('boxInput', 'live')).toLowerCase();
-      return /^hdmi[1-4]$/.test(k) ? k : 'live';
-    },
-    /** The Live TV tile in the drawer's inputs, on until turned off on a TV with no antenna; the first top button
-     * still opens it. Home Settings > Inputs carries the choice over: this says it only until that's used. */
-    liveInput: function () { return pick('liveInput', true) !== false; },
-    /** The drawer's inputs in the person's order (Home Settings > Inputs): the shown ones' keys, an input the TV
-     * no longer lists keeping its place. Null until the editor is used: the TV's own order then. */
-    inputsOrder: function () { var a = pick('inputsOrder', null); return a instanceof Array ? a : null; },
-    /** The inputs hidden in Home Settings > Inputs; until that's used, the Live TV switch above is this list. */
-    inputsHidden: function () {
-      var a = pick('inputsHidden', null);
-      return a instanceof Array ? a : (this.liveInput() ? [] : ['live']);
-    },
     /** Home Settings > Clock: '24' or '12', or 'auto' for the language's own; config.properties' clock_format until
-     * it's picked on the TV. */
+     * it's picked in Home Settings. */
     clockFormat: function () {
       var c = String(pick('clockFormat', CONFIG.clockFormat));
       return c === '24' || c === '12' ? c : 'auto';
@@ -220,7 +181,7 @@ var Data = (function () {
     // the city: today, and past days in a forecast cached offline, are left out.
     for (var j = 0; dl.weather_code && j < dl.time.length && w.days.length < 5; j++) {
       if (localTime(dl.time[j] + 'T12:00', off) - 12 * 3600000 <= now) continue;
-      var p = dl.time[j].split('-');   // named by its noon on the TV's clock, right even with the city far away
+      var p = dl.time[j].split('-');   // named by its noon on the PC's clock, right even with the city far away
       w.days.push({at: new Date(+p[0], p[1] - 1, +p[2], 12).getTime(), max: dl.temperature_2m_max[j],
         min: dl.temperature_2m_min[j], code: dl.weather_code[j]});
     }
@@ -315,7 +276,7 @@ var Data = (function () {
   var REGION = Place.country;
   var API = 'https://api.tmdb.org/3';   // TMDB's own mirror of api.themoviedb.org: some ISPs block the other name (#327)
 
-  /** Service name on TMDB (part of it, lowercase) → our key, how to find its app on the TV (id, name), its name. */
+  /** Service name on TMDB (part of it, lowercase) → our key, how to find its app on the PC (id, name), its name. */
   var SERVICES = [
     ['netflix', 'netflix', /^netflix$/, /netflix/i, 'Netflix'],
     ['prime video', 'prime', /^amazon$/, /prime video|amazon/i, 'Prime Video'],
@@ -331,16 +292,27 @@ var Data = (function () {
     ['now tv', 'now', /nowtv|now\.tv/, /^now( tv)?$/i, 'NOW']
   ];
 
-  var installed = [];   // the TV's apps, from TV.apps()
+  var installed = [];   // the PC's apps, from TV.apps()
 
-  /** A service whose app is on the TV and that the person hasn't switched off in Home Settings (Picks from). */
-  function usable(key) { return !!appFor(key) && !Prefs.serviceOff(key); }
+  /**
+   * A service the picks may come from: the person hasn't switched it off in Home Settings (Picks from), and the PC can
+   * open its titles, in the service's own app or in Stremio (which finds them through its addons).
+   */
+  function usable(key) { return !!(stremio() || appFor(key)) && !Prefs.serviceOff(key); }
 
-  /** The streaming services whose app is on this TV, as {key, name}, for Home Settings. */
+  /** The streaming services the picks can come from on this PC, as {key, name}, for Home Settings. */
   function services() {
     var out = [];
-    for (var s = 0; s < SERVICES.length; s++) if (appFor(SERVICES[s][1])) out.push({key: SERVICES[s][1], name: SERVICES[s][4]});
+    for (var s = 0; s < SERVICES.length; s++) {
+      if (stremio() || appFor(SERVICES[s][1])) out.push({key: SERVICES[s][1], name: SERVICES[s][4]});
+    }
     return out;
+  }
+
+  /** Stremio, when the PC has it (linux/apps.json): every pick can open on its page there. */
+  function stremio() {
+    for (var i = 0; i < installed.length; i++) if (/stremio/i.test(installed[i].id) || /stremio/i.test(installed[i].title)) return installed[i];
+    return null;
   }
 
   /** The installed app for a service key, or null. */
@@ -458,14 +430,15 @@ var Data = (function () {
     return best;
   }
 
-  /** Genre, runtime or seasons, and the service it's on among the TV's apps. */
+  /** Genre, runtime or seasons, and the service it's on among the PC's apps. */
   function details(p, done) {
-    tmdb('/' + p.kind + '/' + p.id + '?language=' + lang() + '&append_to_response=watch/providers,images&include_image_language=null,'
+    tmdb('/' + p.kind + '/' + p.id + '?language=' + lang() + '&append_to_response=watch/providers,images,external_ids&include_image_language=null,'
         + I18N.base + ',en', function (err, o) {
       if (err) { done(err); return; }
       var best = bestBackdrop(o.images);
       if (best) p.backdrop = best;
       if (o.poster_path) p.poster = o.poster_path;
+      p.imdb = o.external_ids && /^tt\d+$/.test(o.external_ids.imdb_id || '') ? o.external_ids.imdb_id : '';   // Stremio's id
       var parts = [];
       if (p.kind === 'tv') parts.push(tr('Series'));
       if (o.genres && o.genres.length) {
@@ -483,7 +456,7 @@ var Data = (function () {
         var s = service(flat[i].provider_name, flat[i].provider_id);
         if (s && usable(s[1])) { p.app = s[1]; p.service = s[4]; }
       }
-      if (p.service && p.app) parts.push(I18N.name(p.service));
+      if (p.service && p.app) parts.push(p.service);
       p.meta = parts.join(' · ');
       title(p, o, function () {
         p.detailed = true;
@@ -493,7 +466,7 @@ var Data = (function () {
   }
 
   /**
-   * Without a title in the TV's language TMDB answers with the original one, so a Korean series on a German TV reads
+   * Without a title in the screen's language TMDB answers with the original one, so a Korean series on a German screen reads
    * "닥터X: 하얀 마피아의 시대". Then the English title, when TMDB has one (one more request, only for those).
    */
   function title(p, o, done) {
@@ -530,7 +503,7 @@ var Data = (function () {
     }
   }
 
-  /** Runs fn on each item one after the other (the TV's network is shared with what's playing). */
+  /** Runs fn on each item one after the other (the network is shared with what's playing). */
   function each(items, fn, done) {
     var i = 0;
     (function next() {
@@ -547,7 +520,7 @@ var Data = (function () {
         var s = service(res.results[i].provider_name, res.results[i].provider_id);
         if (s && usable(s[1])) ids.push(res.results[i].provider_id);
       }
-      if (!ids.length) { done(new Error("none of the TV's streaming apps are on TMDB (or switched on in Picks from)")); return; }
+      if (!ids.length) { done(new Error("none of the PC's streaming apps are on TMDB (or switched on in Picks from)")); return; }
       var common = '&language=' + lang() + '&watch_region=' + REGION + '&with_watch_monetization_types=flatrate&include_adult=false'
           + '&sort_by=popularity.desc&with_watch_providers=' + encodeURIComponent(ids.join('|'))
           + (Prefs.hideAnimation() ? '&without_genres=' + ANIMATION : '');
@@ -556,7 +529,7 @@ var Data = (function () {
         tmdb('/trending/' + kind + '/week?language=' + lang(), function (e, r) {
           var candidates = [];
           for (var j = 0; !e && j < r.results.length && j < 16; j++) addPick(candidates, r.results[j], kind);
-          // Trending is only kept when it's on one of the TV's apps: the details say where.
+          // Trending is only kept when it's on one of the PC's apps: the details say where.
           each(candidates, function (p, n) {
             details(p, function (de) { if (!de && p.app) hot[kind].push(p); n(); });
           }, next);
@@ -629,6 +602,7 @@ var Data = (function () {
     onChange: function (fn) { listeners.push(fn); },
     setApps: function (apps) { installed = apps; },
     appFor: appFor,
+    stremio: stremio,
     usable: usable,
     services: services,
     refresh: function () { refreshWeather(); refreshAir(); refreshRecs(); },
@@ -642,7 +616,7 @@ var Data = (function () {
     get weatherAt() { return weatherAt; },
     hasKey: function () { return !!KEY; },
     checkKey: checkKey,
-    /** A key typed (or removed) on the TV: the picks come again with it, or go. */
+    /** A key typed (or removed) in Home Settings: the picks come again with it, or go. */
     keyChanged: function () { KEY = Prefs.tmdbKey(); recsError = ''; failedAt = 0; refreshRecs(); changed(); },
     recsError: function () { return recsError; },
     picks: now,
@@ -664,7 +638,7 @@ var Data = (function () {
       if (v === undefined || v === null || isNaN(v)) return '—';
       var unit = Prefs.temperature();
       var f = unit === 'F' || (unit === 'auto' && Place.fahrenheit);
-      return I18N.digits(Math.round(f ? v * 9 / 5 + 32 : v)) + '°';
+      return Math.round(f ? v * 9 / 5 + 32 : v) + '°';
     },
     /** "3 PM", "15:00", "15 Uhr": the hourly forecast. */
     hour: function (at) { return formatDate('format|h a', at); },

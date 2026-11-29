@@ -14,9 +14,7 @@ function ask(channel, args, done, otherwise) {
 contextBridge.exposeInMainWorld('fmtvHost', {
   canOpenSettings: ipcRenderer.sendSync('fmtv:canOpenSettings'),
   apps: (done) => ask('fmtv:apps', [], done, []),
-  launch: (id, params, done) => ask('fmtv:launch', [id], done, false),
+  launch: (id, params, done) => ask('fmtv:launch', [id, params && params.link ? String(params.link) : null], done, false),
   settings: (done) => ask('fmtv:settings', [], done, false),
-  about: (done) => ask('fmtv:about', [], done, null),
-  // A PC can't switch the TV's inputs: the home screen shows none (CEC's remote keys work all the same).
-  inputs: (done) => { setTimeout(() => done([]), 0); }
+  about: (done) => ask('fmtv:about', [], done, null)
 });

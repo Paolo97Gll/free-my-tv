@@ -118,7 +118,16 @@ function about() {
 
 ipcMain.on('fmtv:canOpenSettings', (e) => { e.returnValue = !!SETTINGS; });
 ipcMain.handle('fmtv:apps', () => launcher.list(APPS));
-ipcMain.handle('fmtv:launch', (e, id) => open(launcher.find(APPS, String(id))));
+// A pick opens on its page in Stremio: only that app, and only a link to a title's page, reaches its command line.
+const STREMIO_LINK = /^stremio:\/\/\/detail\/(movie\/tt\d{5,10}\/tt\d{5,10}|series\/tt\d{5,10})$/;
+
+ipcMain.handle('fmtv:launch', (e, id, link) => {
+  let entry = launcher.find(APPS, String(id));
+  if (entry && typeof link === 'string' && STREMIO_LINK.test(link) && /stremio/i.test(entry.id + ' ' + entry.exec.join(' '))) {
+    entry = Object.assign({}, entry, {exec: entry.exec.concat([link])});
+  }
+  return open(entry);
+});
 ipcMain.handle('fmtv:settings', () => !!SETTINGS && open(SETTINGS));
 ipcMain.handle('fmtv:about', () => about());
 

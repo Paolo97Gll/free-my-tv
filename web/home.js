@@ -1,9 +1,8 @@
 /*
  * The home screen for a Linux PC on the TV (linux/electron), with the original Free My TV design and behavior:
- *  - top: the "For You" title and the tabs (Explore, Movies, Shows); icon-only glass buttons at the right (Live TV,
- *    HDMI Inputs, Settings);
+ *  - top: the "For You" title and the tabs (Explore, Movies, Shows); a glass Settings button at the right;
  *  - three picks for this hour in the selected tab; the background is the focused one's photo, blurred, almost white;
- *  - the glass shelf with the apps; ↓ opens the drawer (inputs, shortcuts, weather); ↑ or Back closes it;
+ *  - the glass shelf with the apps; ↓ opens the drawer (shortcuts, weather); ↑ or Back closes it;
  *  - a night look from sunset to sunrise; a screensaver after a few idle minutes.
  * The remote's arrows (over HDMI-CEC), a controller or a keyboard move the focus; a mouse focuses what it points at.
  */
@@ -63,28 +62,16 @@
 
   // MARK: - Apps on the shelf
 
-  /** Shelf apps in this order when installed, like the Android app: key, LG app id, name on the TV, brand gradient. */
-  var SHELF = [
-    ['netflix', /^netflix$/, /netflix/i, ['#0A0A0A', '#000000']],
-    ['youtube', /youtube/, /^youtube$/i, ['#1C1C1E', '#09090A']],
-    ['prime', /^amazon$/, /prime video|amazon/i, ['#2AA8FF', '#0A68D4']],
-    ['disney', /disney/, /disney/i, ['#173584', '#08143F']],
-    ['max', /hbo|wbd/, /^(hbo )?max$|hbo max/i, ['#5C30E8', '#221684']],
-    ['appletv', /appletv|apple\.tv/, /apple tv/i, ['#1C1C1E', '#000000']],
-    ['hulu', /^hulu/, /hulu/i, ['#1CE783', '#0B8F4E']],
-    ['paramount', /paramount|cbs/, /paramount/i, ['#0064FF', '#002A86']],
-    ['peacock', /peacock/, /peacock/i, ['#1C1C1E', '#000000']],
-    ['nfl', /nfl/, /^nfl/i, ['#013369', '#00163D']],
-    ['globoplay', /globoplay/, /globoplay/i, ['#FF8A1F', '#FF2D5A']],
-    ['jellyfin', /jellyfin/i, /jellyfin/i, ['#AA5CC3', '#00A4DC']],
-    ['spotify', /spotify/, /spotify/i, ['#1DB954', '#0F7A36']]
+  /** Brand gradients for the apps whose color alone (linux/apps.json) doesn't do them justice: name, gradient. */
+  var BRANDS = [
+    [/jellyfin/i, ['#AA5CC3', '#00A4DC']],
+    [/spotify/i, ['#1DB954', '#0F7A36']]
   ];
-  // Apps shown at once, as on Android: 8 (today's smallest tiles, 178 wide); the shelf scrolls for the rest. The
-  // built-in list keeps 8 too.
+  // Apps shown at once: 8 (the smallest tiles, 178 wide); the shelf scrolls for the rest.
   var SHELF_VISIBLE = 8, FEW_APPS = 8;
 
-  function shelfKey(app) {
-    for (var i = 0; i < SHELF.length; i++) if (SHELF[i][1].test(app.id) || SHELF[i][2].test(app.title)) return SHELF[i];
+  function brand(app) {
+    for (var i = 0; i < BRANDS.length; i++) if (BRANDS[i][0].test(app.id) || BRANDS[i][0].test(app.title)) return BRANDS[i][1];
     return null;
   }
 
@@ -102,8 +89,8 @@
 
   // MARK: - Logos
 
-  // The TV's icons are small squares with their own background (white behind Netflix, black behind Max). Like the
-  // Android app does with the TV art, the logo is lifted off it once: the background goes transparent and the rest is
+  // App icons are often small squares with their own background (white behind Netflix, black behind Max). So the
+  // logo is lifted off it once: the background goes transparent and the rest is
   // cropped to the logo, which then fills the tile on the brand's color.
   var lifted = {};   // icon url -> {src, bg: [r, g, b], ink: luminance histogram} or false (keep the icon as it is)
   var LIFT_SIZE = 240;
@@ -279,7 +266,7 @@
   }
 
   /**
-   * The logo's box in its own proportions, as large as object-fit: contain draws it. Chrome 38 (webOS 3) ignores
+   * The logo's box in its own proportions, as large as object-fit: contain draws it. Older Chromium ignored
    * object-fit while a tile next to it animates, and the logo stretched to its 70% x 50% box until the move ended.
    * Not laid out yet (a closed sheet): object-fit stays, and fitLogos() runs when the sheet opens.
    */
@@ -296,7 +283,7 @@
     for (var i = 0; i < imgs.length; i++) if (imgs[i].complete) fitLogo(imgs[i]);
   }
 
-  /** own: the tile has the TV's color for the app, not one of SHELF's. */
+  /** own: the tile has the app's own color (apps.json), not one of BRANDS. */
   function showLogo(img, box, top, bottom, logo, own) {
     img.className = 'logo';
     img.onload = function () { img.onload = null; fitLogo(img); };
@@ -305,7 +292,7 @@
     var a = rgbOf(top), z = rgbOf(bottom);
     var tileLum = (luminance(a[0], a[1], a[2]) + luminance(z[0], z[1], z[2])) / 2;
     // The tile takes the icon's background when the logo only reads on it, and when that background is the brand's
-    // color: LG's bgColor isn't always the icon's (Crunchyroll's is black, on an orange icon).
+    // color.
     if (logo.bg && ((own && colorful(logo.bg)) || unseen(logo.ink, tileLum) > 0.35)) {
       var bg = 'rgb(' + logo.bg.join(',') + ')';
       var hex = '#' + ((1 << 24) | (logo.bg[0] << 16) | (logo.bg[1] << 8) | logo.bg[2]).toString(16).slice(1);
@@ -315,11 +302,11 @@
 
   /** An app's face: its logo on its brand color (or its name, when the icon can't be read). */
   function face(app, box, wordSize) {
-    var k = shelfKey(app);
-    var top = k ? k[3][0] : app.color ? darken(app.color, 0.92) : '#2A2A2E';
-    var bottom = k ? k[3][1] : app.color ? darken(app.color, 0.62) : '#161618';
+    var k = brand(app);
+    var top = k ? k[0] : app.color ? darken(app.color, 0.92) : '#2A2A2E';
+    var bottom = k ? k[1] : app.color ? darken(app.color, 0.62) : '#161618';
     paint(box, top, bottom);
-    var word = el('div', 'word', box, I18N.name(app.title));
+    var word = el('div', 'word', box, app.title);
     if (wordSize) word.style.fontSize = wordSize + 'px';
     if (app.icon) {
       var img = el('img', '', box), url = app.icon;
@@ -337,7 +324,7 @@
     }
   }
 
-  var apps = [], shelf = [], others = [], inputs = [];
+  var apps = [], shelf = [], others = [];
 
   /** shelf_apps in config.properties: the shelf in that order, by id or name (part of it). */
   var WANTED = (CONFIG.shelfApps || []).map(function (s) { return s.toLowerCase(); });
@@ -360,16 +347,9 @@
         }
       }
       if (!out.length) out = apps.slice(0, FEW_APPS);
-    } else if (TV.name === 'linux') {
+    } else {
       // The PC's list is the person's own already (linux/apps.json, in its order): the shelf takes it as it is.
       out = apps.slice(0, FEW_APPS);
-    } else {
-      for (var s = 0; s < SHELF.length && out.length < FEW_APPS; s++) {
-        for (var a = 0; a < apps.length; a++) {
-          if ((SHELF[s][1].test(apps[a].id) || SHELF[s][2].test(apps[a].title)) && out.indexOf(apps[a]) < 0) { out.push(apps[a]); break; }
-        }
-      }
-      if (!out.length) out = apps.slice(0, FEW_APPS);
     }
     shelf = out;
     others = apps.filter(function (x) { return shelf.indexOf(x) < 0; });
@@ -407,7 +387,7 @@
     focusRows($('settings'), st.row, st.zone === Z.SETTINGS);
     focusRows($('shelfedit'), st.edit, st.zone === Z.EDIT);
     focusRows($('langpick'), st.lang, st.zone === Z.LANG);
-    if (langHint) langHint.textContent = I18N.digits((st.lang + 1) + ' / ' + languageChoices().length) + '  ·  ' + tr('OK picks, Back cancels.');
+    if (langHint) langHint.textContent = ((st.lang + 1) + ' / ' + languageChoices().length) + '  ·  ' + tr('OK picks, Back cancels.');
     focusRows($('citypick'), st.city, st.zone === Z.CITY);
     focusRows($('keypick'), st.key, st.zone === Z.KEY);
     setClass(body, 'drawer-open', st.zone === Z.DRAWER);
@@ -456,16 +436,11 @@
     }
     var buttons = $('buttons');
     buttons.innerHTML = '';
-    var own = Prefs.boxInput() !== 'live';
-    var defs = [[own ? 'tv' : 'live_tv', own ? boxLabel() : tr('light|Live TV')], ['hdmi', tr('HDMI Inputs')], ['settings', tr('light|Settings')]];
-    for (var b = 0; b < 3; b++) {
-      var r = el('button', 'round' + (b === 2 ? ' last' : ''), buttons);
-      startAt(r, 1596 + 88 * b);   // the buttons sit at the right edge of the screen
-      if (b < 2 && !inputs.length) r.style.display = 'none';   // a TV that lists no inputs (a PC, Linux): Settings alone
-      sym(defs[b][0], r);
-      el('div', 'tip', r, defs[b][1]);
-      hover(r, Z.TOP, 3 + b);
-    }
+    var r = el('button', 'round last', buttons);
+    startAt(r, 1772);   // at the right edge of the screen
+    sym('settings', r);
+    el('div', 'tip', r, tr('light|Settings'));
+    hover(r, Z.TOP, BUTTON);
   }
 
   // MARK: - Picks and background
@@ -475,7 +450,7 @@
     var holder = $('cards');
     setClass(body, 'no-picks', !list.length);
     setClass(body, 'no-key', !Data.hasKey());   // as on Android: no title or tabs that could never show anything
-    if (!Data.hasKey() && st.zone === Z.TOP && st.top < firstButton()) st.top = firstButton();
+    if (!Data.hasKey() && st.zone === Z.TOP && st.top < BUTTON) st.top = BUTTON;
     var same = list.length === cards.length;
     for (var i = 0; same && i < list.length; i++) same = list[i].id === cards[i].id && list[i].backdrop === cards[i].backdrop && list[i].meta === cards[i].meta;
     if (same && holder.children.length === list.length) return;
@@ -488,7 +463,7 @@
       var poster = el('div', 'layer', img);
       poster.style.backgroundImage = 'url(' + (p.poster ? Data.image(p.poster, 'w342') : Data.image(p.backdrop, 'w780')) + ')';
       el('div', 'layer back', img);
-      el('div', 'name', card, I18N.name(p.title));
+      el('div', 'name', card, p.title);
       if (p.meta) el('div', 'meta', card, p.meta);
       hover(card, Z.CARDS, c);
     }
@@ -544,7 +519,7 @@
     img.src = url;
   }
 
-  // As HomeView's bgFollow: the background follows the focused pick.
+  // The background follows the focused pick.
   var BG_FOLLOW_MS = 500, bgTimer = 0;
 
   /** The focused pick's photo as the background once the focus has rested on it: a quick run along the row fades once. */
@@ -634,35 +609,24 @@
 
   // MARK: - Drawer
 
-  var drawerItems = [], drawerInputs = 0;
+  var drawerItems = [];
 
   function renderDrawer() {
     var d = $('drawer');
     d.innerHTML = '';
     drawerItems = [];
-    var shown = orderedInputs();
-    for (var i = 0; i < shown.length; i++) {
-      var x = shown[i];
-      drawerItems.push({label: x.label || tr('Live TV'), symbol: x.symbol, off: !x.connected, run: launcher(x.id, x.label)});
-    }
-    drawerInputs = drawerItems.length;
     drawerItems.push({label: tr('All Apps'), symbol: 'apps', run: openApps});
     drawerItems.push({label: tr('Home Settings'), symbol: 'settings', run: openSettings});
-    if (TV.canOpenSettings) drawerItems.push({label: tr('TV Settings'), symbol: 'tv_settings', run: tvSettings});
-    var n = drawerItems.length, gap = 18, groupGap = 56, groups = drawerInputs > 0 && drawerInputs < n ? 2 : 1;
-    var tw = Math.min(230, (1760 - Math.max(0, n - groups) * gap - (groups - 1) * groupGap) / Math.max(1, n));
+    if (TV.canOpenSettings) drawerItems.push({label: tr('System Settings'), symbol: 'tv_settings', run: tvSettings});
+    var n = drawerItems.length, gap = 18;
+    var tw = Math.min(300, (1760 - Math.max(0, n - 1) * gap) / Math.max(1, n));   // wide enough for "System Settings" in Italian
     var xPos = 80;
     for (var k = 0; k < n; k++) {
-      if (k === drawerInputs && k > 0) {
-        xPos += groupGap - gap;
-        startAt(el('div', 'row-title', d, tr('Shortcuts')), xPos + 4);
-      }
-      if (k === 0 && drawerInputs) startAt(el('div', 'row-title', d, tr('Inputs')), 84);
       var item = drawerItems[k], key = el('div', 'key glass' + (item.off ? ' off' : ''), d);
       startAt(key, xPos);
       key.style.width = tw + 'px';
       sym(item.symbol, key);
-      el('div', 'label', key, I18N.name(item.label));
+      el('div', 'label', key, item.label);
       hover(key, Z.DRAWER, k);
       xPos += tw + gap;
     }
@@ -781,7 +745,7 @@
       startAt(cell, 130 + c * 340);
       cell.style.top = (196 + r * 239) + 'px';
       face(others[i], el('div', 'face', cell), wordFit(others[i].title, 300, 34));
-      el('div', 'label', cell, I18N.name(others[i].title));
+      el('div', 'label', cell, others[i].title);
       hover(cell, Z.APPS, i);
     }
   }
@@ -842,7 +806,7 @@
       {label: tr('Screensaver'), value: saverMode() === 'clock' ? tr('Clock') : saverMode() === 'photos' ? tr('Photos')
         : tr('Mountains'),
         step: function (d) { cycle('saver', ['sky', 'photos', 'clock'], saverMode(), d); }},
-      {label: tr('Picks per tab'), value: String(I18N.digits(Prefs.cards())),
+      {label: tr('Picks per tab'), value: String((Prefs.cards())),
         step: function (d) { Prefs.set('cards', 3 + (Prefs.cards() - 3 + (d || 1) + 4) % 4); renderCards(); }},
       {label: tr('Cartoons and anime'), toggle: !Prefs.hideAnimation(),
         step: function () { Prefs.set('hideAnimation', !Prefs.hideAnimation()); Data.refresh(); }},
@@ -870,14 +834,9 @@
         })(sv[j].key, sv[j].name);
       }
     }
-    if (inputs.length) {
-      rows.push({label: tr('Live TV button'), value: boxLabel(),
-        step: function (d) { cycle('boxInput', ['live', 'hdmi1', 'hdmi2', 'hdmi3', 'hdmi4'], Prefs.boxInput(), d); renderTop(); }});
-      rows.push({label: tr('Inputs'), value: '›', inputs: true, step: function (d) { if (d >= 0) openInputsEdit(); }});
-    }
     rows.push({label: tr('Shelf'), value: '›', shelf: true, step: function (d) { if (d >= 0) openShelfEdit(); }});
-    rows.push({label: tr('About this TV'), value: '›', about: true, step: function (d) { if (d >= 0) openAbout(); }});
-    if (TV.canOpenSettings) rows.push({label: tr('TV Settings'), value: '›', step: function (d) { if (d >= 0) tvSettings(); }});
+    rows.push({label: tr('About this PC'), value: '›', about: true, step: function (d) { if (d >= 0) openAbout(); }});
+    if (TV.canOpenSettings) rows.push({label: tr('System Settings'), value: '›', step: function (d) { if (d >= 0) tvSettings(); }});
     return rows;
   }
 
@@ -898,13 +857,13 @@
     rowsNow = settingRows();
     list.style.height = Math.min(rowsNow.length, 7) * 78 + 'px';
     for (var i = 0; i < rowsNow.length; i++) {
-      var r = rowsNow[i], row = el('div', 'row' + (r.dim ? ' dim' : ''), holder, I18N.name(r.label));
+      var r = rowsNow[i], row = el('div', 'row' + (r.dim ? ' dim' : ''), holder, r.label);
       if (r.toggle !== undefined) setClass(el('div', 'toggle', row), 'on', r.toggle);
       else {
         var v = el('span', 'value', row);
         if (r.value === '›') v.textContent = '›';
-        else if (r.opens) { v.appendChild(document.createTextNode(I18N.name(r.value))); el('span', 'chev', v, '›'); }
-        else { el('span', 'chev', v, '‹'); v.appendChild(document.createTextNode(I18N.name(r.value))); el('span', 'chev', v, '›'); }
+        else if (r.opens) { v.appendChild(document.createTextNode(r.value)); el('span', 'chev', v, '›'); }
+        else { el('span', 'chev', v, '‹'); v.appendChild(document.createTextNode(r.value)); el('span', 'chev', v, '›'); }
       }
       hover(row, Z.SETTINGS, i);
     }
@@ -973,9 +932,9 @@
     updateFocus();
   }
 
-  // MARK: - Text fields: typed with the TV's keyboard (the city, the TMDB key)
+  // MARK: - Text fields: typed with the keyboard (the city, the TMDB key)
 
-  /** A row with a text field; on the TV, the focus in it brings up the keyboard. */
+  /** A row with a text field; the focus in it brings up the on-screen keyboard where there is one. */
   function textField(holder, zone, value, placeholder, label) {
     var field = el('input', '', el('div', 'row field', holder));
     field.type = 'text';
@@ -992,7 +951,7 @@
 
   function typingIn(sheet) { var f = fieldOf(sheet); return !!f && document.activeElement === f; }
 
-  /** Into the field: the TV shows its keyboard. */
+  /** Into the field: the keyboard types into it. */
   function openField(sheet) {
     var f = fieldOf(sheet);
     if (!f) return;
@@ -1004,7 +963,7 @@
     if (typingIn(sheet)) fieldOf(sheet).blur();
   }
 
-  // MARK: - City: typed with the TV's keyboard, found by Open-Meteo, as on Android (the weather is for its coordinates)
+  // MARK: - City: typed with the keyboard, found by Open-Meteo (the weather is for its coordinates)
 
   var cityFound = [], cityStatus = '', cityTimer = 0, citySeq = 0;
 
@@ -1045,7 +1004,7 @@
   function setCityStatus(text) {
     cityStatus = text;
     clearTimeout(cityTimer);
-    // Clears only the hint: a new render would rebuild the field and interrupt the TV's keyboard while someone types.
+    // Clears only the hint: a new render would rebuild the field and interrupt the keyboard while someone types.
     if (text && text !== tr('Searching…')) cityTimer = setTimeout(function () {
       cityStatus = '';
       var hint = st.zone === Z.CITY && $('citypick').querySelector('.hint');
@@ -1094,7 +1053,7 @@
     else closeCities(true);
   }
 
-  // MARK: - TMDB key: typed on the TV, so builds without one (the releases) get the picks too; TMDB checks it first
+  // MARK: - TMDB key: typed in Home Settings, so builds without one (the releases) get the picks too; TMDB checks it first
 
   var keyStatus = '', keyWarn = false, keyTimer = 0, keySeq = 0, keyAsking = false;
 
@@ -1102,8 +1061,8 @@
 
   function keySteps() {
     return tr("The key brings the picks: what's trending on your streaming apps, with their photos on the screensaver.") + '\n'
-      + tr('Free, and it takes two minutes:') + '\n' + I18N.digits(1) + '. ' + tr('Create an account at themoviedb.org.')
-      + '\n' + I18N.digits(2) + '. ' + tr('Open Settings → API and request a developer key.');
+      + tr('Free, and it takes two minutes:') + '\n1. ' + tr('Create an account at themoviedb.org.')
+      + '\n2. ' + tr('Open Settings → API and request a developer key.');
   }
 
   function renderKey() {
@@ -1119,7 +1078,7 @@
       return;
     }
     var keyField = textField(holder, Z.KEY, typed, tr('API Read Access Token or API Key'), tr('TMDB key'));
-    // A v3 key is lowercase hex: the TV's keyboard mustn't capitalize it (the city's field wants capitals).
+    // A v3 key is lowercase hex: an on-screen keyboard mustn't capitalize it (the city's field wants capitals).
     keyField.setAttribute('autocapitalize', 'none');
     keyField.setAttribute('autocorrect', 'off');
     var save = el('div', 'row', holder, tr('Save'));
@@ -1216,12 +1175,12 @@
     else askRemoveKey(true);
   }
 
-  // MARK: - About this TV: what to quote when reporting a problem
+  // MARK: - About this PC: what to quote when reporting a problem
 
   function renderAbout(info) {
     var box = $('about').firstChild;
     box.innerHTML = '';
-    el('div', 'title', box, tr('About this TV'));
+    el('div', 'title', box, tr('About this PC'));
     var list = el('div', 'list', box), holder = el('div', 'rows', list);
     var rows = [
       [tr('Model'), info && info.model], [tr('Firmware'), info && info.firmware], [tr('System'), info && info.system],
@@ -1257,9 +1216,7 @@
     updateFocus();
   }
 
-  // MARK: - Shelf and inputs editors: which ones, in what order
-
-  var editKind = 'shelf';   // which editor the sheet shows: 'shelf' (apps) or 'inputs'
+  // MARK: - Shelf editor: which apps, in what order
 
   function editList() {
     var ids = shelf.map(function (a) { return a.id; });
@@ -1270,50 +1227,32 @@
     })};
   }
 
-  /** The inputs editor's rows: the shown ones in their order, then the hidden ones as the TV lists them. */
-  function inputsEditList() {
-    var shown = orderedInputs(), hidden = Prefs.inputsHidden(), rows = shown.slice();
-    for (var i = 0; i < inputs.length; i++) if (hidden.indexOf(inputs[i].key) >= 0) rows.push(inputs[i]);
-    return {keys: shown.map(function (x) { return x.key; }), rows: rows};
-  }
-
   function renderEdit() {
-    var forInputs = editKind === 'inputs';
-    var box = $('shelfedit').firstChild, e = forInputs ? inputsEditList() : editList();
+    var box = $('shelfedit').firstChild, e = editList();
     box.innerHTML = '';
     var title = el('div', 'title', box);
-    sym(forInputs ? 'hdmi' : 'apps', title);
-    title.appendChild(document.createTextNode(forInputs ? tr('Inputs') : tr('Shelf')));
+    sym('apps', title);
+    title.appendChild(document.createTextNode(tr('Shelf')));
     var list = el('div', 'list', box), holder = el('div', 'rows', list);
     list.style.height = Math.min(e.rows.length, 7) * 78 + 'px';
     for (var i = 0; i < e.rows.length; i++) {
-      var item = e.rows[i], at = (forInputs ? e.keys : e.ids).indexOf(forInputs ? item.key : item.id);
-      var row = el('div', 'row', holder, I18N.name(forInputs ? item.label || tr('Live TV') : item.title));
+      var item = e.rows[i], at = e.ids.indexOf(item.id);
+      var row = el('div', 'row', holder, item.title);
       var place = el('span', 'value', row, at >= 0 ? '#' + (at + 1) : tr('shelf|Off'));
       if (at >= 0) sym('check', place).style.marginLeft = '16px';   // shown: a check, as in the pickers
       hover(row, Z.EDIT, i);
     }
-    if (forInputs) el('div', 'hint', box, tr('OK shows or hides an input. ← → change the order.'));
-    else el('div', 'hint', box, tr('OK adds or removes an app. ← → change the order.'));
-    updateFocus();
-  }
-
-  function openEdit(kind) {
-    setClass($('settings'), 'open', false);
-    st.zone = Z.EDIT;
-    st.edit = 0;
-    editKind = kind;
-    renderEdit();
-    setClass($('shelfedit'), 'open', true);
+    el('div', 'hint', box, tr('OK adds or removes an app. ← → change the order.'));
     updateFocus();
   }
 
   function openShelfEdit() {
-    openEdit('shelf');
-  }
-
-  function openInputsEdit() {
-    openEdit('inputs');
+    setClass($('settings'), 'open', false);
+    st.zone = Z.EDIT;
+    st.edit = 0;
+    renderEdit();
+    setClass($('shelfedit'), 'open', true);
+    updateFocus();
   }
 
   function editShelf(dx) {
@@ -1337,46 +1276,21 @@
     renderEdit();
   }
 
-  function editInputs(dx) {
-    var e = inputsEditList(), x = e.rows[st.edit];
-    if (!x) return;
-    // The first change writes today's setup down, the Live TV switch's choice with it. So does every later one, for
-    // an input the TV has started listing since: it's at the end, as the drawer shows it, and can then move or go.
-    var order = (Prefs.inputsOrder() || []).slice(), hidden = Prefs.inputsHidden().slice();
-    for (var k = 0; k < e.keys.length; k++) if (order.indexOf(e.keys[k]) < 0) order.push(e.keys[k]);
-    if (dx === 0) {
-      var at = order.indexOf(x.key);
-      if (at >= 0) { order.splice(at, 1); hidden.push(x.key); }
-      else {
-        order.push(x.key);
-        var h = hidden.indexOf(x.key);
-        if (h >= 0) hidden.splice(h, 1);
-      }
-    } else {
-      var at2 = e.keys.indexOf(x.key);
-      if (at2 < 0) return;   // hidden inputs don't move
-      var to = Math.max(0, Math.min(e.keys.length - 1, at2 + dx));
-      if (to === at2) return;
-      var at3 = order.indexOf(x.key);
-      if (at3 >= 0) order.splice(at3, 1);
-      var ni = order.indexOf(e.keys[to]);
-      // An input the order doesn't know yet joins at the end, as the drawer shows it.
-      if (ni < 0) order.push(x.key);
-      else order.splice(dx > 0 ? ni + 1 : ni, 0, x.key);
-    }
-    Prefs.set('inputsOrder', order);
-    Prefs.set('inputsHidden', hidden);
-    renderDrawer();
-    var again = inputsEditList();
-    for (var i = 0; i < again.rows.length; i++) if (again.rows[i].key === x.key) st.edit = i;
-    renderEdit();
-  }
-
   // MARK: - Opening things
 
+  /**
+   * Where a pick opens: the service's own app where the PC has one, else Stremio on the title's page
+   * (stremio:///detail/movie/tt0133093/tt0133093, or /detail/series/tt0944947), else Stremio's home.
+   */
   function pickTarget(p) {
-    var app = p ? Data.appFor(p.app) : null;
-    return app ? {app: app, params: null} : null;
+    if (!p) return null;
+    var app = Data.appFor(p.app);
+    if (app) return {app: app, params: null};
+    var s = Data.stremio();
+    if (!s) return null;
+    if (!p.imdb) return {app: s, params: null};
+    var link = 'stremio:///detail/' + (p.kind === 'tv' ? 'series/' + p.imdb : 'movie/' + p.imdb + '/' + p.imdb);
+    return {app: s, params: {link: link}};
   }
 
   /** Opens a pick's app. */
@@ -1387,74 +1301,23 @@
   function launcher(id, name, params) {
     return function () {
       TV.launch(id, params || null, function (ok) {
-        if (!ok) toast(trf("Couldn't open {app}.", {app: I18N.name(name || id)}));
+        if (!ok) toast(trf("Couldn't open {app}.", {app: name || id}));
       });
     };
   }
 
   function tvSettings() {
     TV.settings(function (ok) {
-      if (!ok) toast(tr("Couldn't open TV Settings"));
+      if (!ok) toast(tr("Couldn't open System Settings"));
     });
   }
 
-  function inputByKey(key) {
-    for (var i = 0; i < inputs.length; i++) if (inputs[i].key === key) return inputs[i];
-    return null;
-  }
-
-  function liveTV() {
-    return inputByKey('live');
-  }
-
-  /** The drawer's inputs: the person's order (Home Settings > Inputs), one the order doesn't know yet at the end,
-   *  the hidden ones out. An input the TV no longer lists keeps its place in the saved order and is skipped here. */
-  function orderedInputs() {
-    var order = Prefs.inputsOrder(), hidden = Prefs.inputsHidden(), out = [], placed = {}, i, x;
-    if (order) {
-      for (i = 0; i < order.length; i++) {
-        x = inputByKey(order[i]);
-        if (x && !placed[x.key] && hidden.indexOf(x.key) < 0) { out.push(x); placed[x.key] = true; }
-      }
-    }
-    for (i = 0; i < inputs.length; i++) {
-      x = inputs[i];
-      if (!placed[x.key] && hidden.indexOf(x.key) < 0) { out.push(x); placed[x.key] = true; }
-    }
-    return out;
-  }
-
-  /** Where the HDMI Inputs button lands in the drawer: the first HDMI port shown, wherever Home Settings > Inputs put
-   *  it; with none shown, the drawer's first tile. */
-  function firstPort() {
-    var shown = orderedInputs();
-    for (var i = 0; i < shown.length; i++) if (shown[i].key !== 'live') return i;
-    return 0;
-  }
-
-  /** The first of the top buttons that can hold the focus: Live TV, or Settings where the TV lists no inputs. */
-  function firstButton() { return inputs.length ? 3 : 5; }
-
-  /** The input the first top button opens, picked in Home Settings > Live TV button: Live TV or an HDMI port. */
-  function boxTV() {
-    var want = Prefs.boxInput();
-    for (var i = 0; i < inputs.length; i++) if (inputs[i].key === want) return inputs[i];
-    return liveTV();
-  }
-
-  /** Its name, for the button's tip and the settings row: the TV's own ("HDMI 2", or a name the person gave the input). */
-  function boxLabel() {
-    var box = boxTV();
-    return box && box !== liveTV() && box.label ? box.label : tr('Live TV');
-  }
+  var BUTTON = 3;   // the top row's focus: the tabs are 0 to 2, then the Settings button
 
   function activate() {
     switch (st.zone) {
       case Z.TOP:
-        if (st.top < 3) return;
-        if (st.top === 3) { var box2 = boxTV(); if (box2) launcher(box2.id, boxLabel())(); }
-        else if (st.top === 4) { st.zone = Z.SHELF; openDrawer(); st.drawer = firstPort(); updateFocus(); }
-        else openSettings();
+        if (st.top === BUTTON) openSettings();
         return;
       case Z.CARDS:
         openTarget(cards[st.card], pickTarget(cards[st.card]));
@@ -1472,8 +1335,7 @@
         if (rowsNow[st.row]) { rowsNow[st.row].step(1); if (st.zone === Z.SETTINGS) renderSettings(); }
         return;
       case Z.EDIT:
-        if (editKind === 'inputs') editInputs(0);
-        else editShelf(0);
+        editShelf(0);
         return;
       case Z.LANG:
         closeLanguages(true);
@@ -1505,15 +1367,13 @@
 
   function move(dx, dy) {
     var tiles = $('tiles').children, cardNodes = $('cards').children;
-    // Mirrored, the screen's left is the way forward: ← goes to the next one, and in the shelf's and the inputs' editors
-    // to a later place (the rows they order run from the right). Settings' values keep their arrows.
     switch (st.zone) {
       case Z.SHELF:
         if (dx) st.shelf = Math.max(0, Math.min(shelf.length - 1, st.shelf + dx));
         else if (dy > 0) { openDrawer(); return; }
         else if (dy < 0) {
           if (cards.length) { st.zone = Z.CARDS; st.card = nearest(cardNodes, centerX(tiles[st.shelf])); }
-          else { st.zone = Z.TOP; st.top = Data.hasKey() ? st.tab : firstButton(); }
+          else { st.zone = Z.TOP; st.top = Data.hasKey() ? st.tab : BUTTON; }
         }
         break;
       case Z.CARDS:
@@ -1523,9 +1383,8 @@
         break;
       case Z.TOP:
         if (dx) {
-          var to = st.top + dx;
-          if (to >= 3 && to < firstButton()) to = dx > 0 ? firstButton() : 2;   // past the inputs' buttons where there are none
-          st.top = Math.max(Data.hasKey() ? 0 : firstButton(), Math.min(5, to));   // without the picks the tabs can't hold focus
+          // Without the picks the tabs can't hold focus.
+          st.top = Math.max(Data.hasKey() ? 0 : BUTTON, Math.min(BUTTON, st.top + dx));
           if (st.top < 3) selectTab(st.top);   // as on Apple TV: focusing a tab selects it
         } else if (dy > 0) {
           if (cards.length) { st.zone = Z.CARDS; st.card = Math.min(cards.length - 1, st.top < 3 ? 0 : cards.length - 1); }
@@ -1549,9 +1408,8 @@
         }
         break;
       case Z.EDIT:
-        var editRows = editKind === 'inputs' ? inputsEditList().rows : editList().rows;
-        if (dy) st.edit = Math.max(0, Math.min(editRows.length - 1, st.edit + dy));
-        else if (dx) { if (editKind === 'inputs') editInputs(dx); else editShelf(dx); }
+        if (dy) st.edit = Math.max(0, Math.min(editList().rows.length - 1, st.edit + dy));
+        else if (dx) editShelf(dx);
         break;
       case Z.LANG:
         if (dy) st.lang = Math.max(0, Math.min(languageChoices().length - 1, st.lang + dy));
@@ -1571,7 +1429,7 @@
       setClass($('shelfedit'), 'open', false);
       openSettings();
       // Back lands on the row that opened the editor, whatever follows it.
-      for (var i = 0; i < rowsNow.length; i++) if (editKind === 'inputs' ? rowsNow[i].inputs : rowsNow[i].shelf) st.row = i;
+      for (var i = 0; i < rowsNow.length; i++) if (rowsNow[i].shelf) st.row = i;
       updateFocus();
       return;
     }
@@ -1673,7 +1531,7 @@
     $('dim').className = 'layer' + (level ? ' d' + level : '');
   }
 
-  /** The screensaver's photos: picks with an app on the TV. */
+  /** The screensaver's photos: picks with an app on the PC. */
   function saverPhotos() {
     return Data.showcase().filter(function (p) { return p.backdrop && Data.usable(p.app); });
   }
@@ -1699,11 +1557,11 @@
       if (p) {
         back.style.backgroundImage = 'url(' + Data.image(p.backdrop, 'original') + ')';
         back.style.webkitTransform = back.style.transform = 'scale(1.0)';
-        clock.children[2].textContent = I18N.name(p.title);
+        clock.children[2].textContent = p.title;
         saverPick = p;
         // With Watch from the screensaver on, OK opens this title's app (any other key only closes).
         var target = Prefs.saverWatch() ? pickTarget(p) : null;
-        hint.textContent = target ? trf('Press OK to watch on {app} · any other button to close', {app: I18N.name(target.app.title)}) : '';
+        hint.textContent = target ? trf('Press OK to watch on {app} · any other button to close', {app: target.app.title}) : '';
         setTimeout(function () {
           setClass(back, 'on', true);
           setClass(front, 'on', false);
@@ -1840,10 +1698,7 @@
       apps = list.filter(function (a) { return !hidden(a); });
       Data.setApps(apps);
       pickShelf();
-      TV.inputs(function (list2) {
-        inputs = list2;
-        if (done) done();
-      });
+      if (done) done();
     });
   }
 
@@ -1853,7 +1708,7 @@
     checkNight();
   });
 
-  /** drawer_first: the home screen rests with the drawer open (shelf in the middle, inputs and weather below). */
+  /** drawer_first: the home screen rests with the drawer open (shelf in the middle, shortcuts and weather below). */
   function restInDrawer() {
     if (!CONFIG.drawerFirst || !drawerItems.length || st.zone !== Z.SHELF) return;
     st.zone = Z.DRAWER;
@@ -1875,7 +1730,7 @@
 
   I18N.set(Prefs.language());
   I18N.setClock(Prefs.clockFormat());
-  checkNight();   // now, from the last forecast: not after the TV lists its apps, with the day look until then
+  checkNight();   // now, from the last forecast: not after the PC lists its apps, with the day look until then
   fit();
   renderTop();
   applyDim();

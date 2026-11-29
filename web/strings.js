@@ -1,6 +1,6 @@
 /*
- * On-screen text in the viewer's language, from the catalogues in web/i18n/<lang>.json (English is the code itself, Italian the reference translation; packed into i18n.js by
- * linux/build.py), keyed by the English text in the code: tr('Live TV'). A key "context|Text" is "Text" where
+ * On-screen text in the viewer's language, from the catalogues in web/i18n/<lang>.json (English is the code itself,
+ * Italian the reference translation; packed into i18n.js by linux/build.py), keyed by the English text in the code: tr('Live TV'). A key "context|Text" is "Text" where
  * a language needs another word. Text built at runtime is a pattern with named placeholders: trf('{n} min ago', {n: 12});
  * a count is plural('plural|one:{n} season|other:{n} seasons', 3); a date or time is formatDate('format|h:mm a', at).
  * tools/translate.py keeps the catalogues in step with this code.
@@ -12,21 +12,11 @@ var I18N = (function () {
   var lang = 'en', catalogue = {}, locale = 'en-US', pluralRules = null;
   var has = Object.prototype.hasOwnProperty;
 
-  /** The usual country for each language's dates and numbers, when the TV itself is in another language. */
+  /** The usual country for each language's dates and numbers, when the system itself is in another language. */
   var REGIONS = {it: 'IT'};
 
-  /** Each language in its own name, for TVs without Intl.DisplayNames. */
+  /** Each language in its own name. */
   var NAMES = {en: 'English', it: 'Italiano'};
-
-  /** Digits as the language writes them: 0-9 in English and Italian. Kept for the callers. */
-  function digits(s) {
-    return s;
-  }
-
-  /** A name from elsewhere (an app, a service, a title, "°C") as it is. Kept for the callers. */
-  function ownDirection(s) {
-    return s;
-  }
 
   /** The text for this English key in the current language (the English itself when there is none). */
   function tr(english) {
@@ -40,7 +30,7 @@ var I18N = (function () {
   /** A pattern with named placeholders, filled from an object: trf('{n} min ago', {n: 12}). */
   function trf(english, values) {
     return tr(english).replace(/\{([a-zA-Z_][a-zA-Z_0-9]*)\}/g, function (all, name) {
-      return values && has.call(values, name) ? (typeof values[name] === 'number' ? digits(String(values[name])) : String(values[name])) : all;
+      return values && has.call(values, name) ? String(values[name]) : all;
     });
   }
 
@@ -56,20 +46,18 @@ var I18N = (function () {
       if (name === category) chosen = last;
       if (name === 'other') other = last;
     }
-    return (chosen !== null ? chosen : other !== null ? other : last).replace(/\{n\}/g, digits(String(n)));
+    return (chosen !== null ? chosen : other !== null ? other : last).replace(/\{n\}/g, String(n));
   }
 
-  /** Without Intl.PluralRules (Chromium before 63): English and Italian have "one" for 1 and "other" for the rest. */
   function pluralOf(n) {
-    if (pluralRules) return pluralRules.select(n);
-    return n === 1 ? 'one' : 'other';
+    return pluralRules.select(n);
   }
 
   // MARK: - Dates and times, from the catalogues' SimpleDateFormat patterns
 
   /**
-   * A date or time in the catalogue's pattern for a "format|..." key, as Java's SimpleDateFormat writes it on Android:
-   * formatDate('format|EEEE, MMMM d', at). Names come from the TV's own Intl; a pattern with a letter this doesn't
+   * A date or time in the catalogue's pattern for a "format|..." key, in Java's SimpleDateFormat letters:
+   * formatDate('format|EEEE, MMMM d', at). Names come from Intl; a pattern with a letter this doesn't
    * know falls back to the English one, so a catalogue can't break the clock.
    */
   function formatDate(key, at) {
@@ -81,7 +69,6 @@ var I18N = (function () {
     else if (clock === '12' && CLOCK12[key]) pattern = CLOCK12[key];
     var out = format(pattern, d, locale);
     if (out === null) out = format(key.substring(key.indexOf('|') + 1), d, 'en-US');
-    out = digits(out);
     formatted[key] = {minute: minute, lang: lang, text: out};
     return out;
   }
@@ -125,10 +112,10 @@ var I18N = (function () {
     switch (ch) {
       case 'y': return n === 2 ? pad(d.getFullYear() % 100, 2) : pad(d.getFullYear(), n);
       case 'M': case 'L':
-        if (n >= 4) return NO_INTL ? own('months', d.getMonth()) : month(d, loc);
-        return n === 3 ? (NO_INTL ? own('shortMonths', d.getMonth()) : name(d, loc, {month: 'short'})) : pad(d.getMonth() + 1, n);
+        if (n >= 4) return name(d, loc, {month: 'long'});
+        return n === 3 ? name(d, loc, {month: 'short'}) : pad(d.getMonth() + 1, n);
       case 'd': return pad(d.getDate(), n);
-      case 'E': return NO_INTL ? own(n >= 4 ? 'weekdays' : 'shortWeekdays', d.getDay()) : name(d, loc, {weekday: n >= 4 ? 'long' : 'short'});
+      case 'E': return name(d, loc, {weekday: n >= 4 ? 'long' : 'short'});
       case 'a': return dayPeriod(d, loc);
       case 'H': return pad(h, n);
       case 'k': return pad(h || 24, n);
@@ -150,27 +137,10 @@ var I18N = (function () {
     try { return d.toLocaleDateString(loc, options); } catch (e) { return d.toLocaleDateString('en-US', options); }
   }
 
-  /**
-   * Without Intl (Tizen 2.3 and 2.4) toLocaleDateString ignores its options and writes the whole date ("Wednesday,
-   * October 28, 2026") for a weekday or a month, so the catalogue's names (I18N.dateNames, in data.js) stand in there.
-   */
-  var NO_INTL = typeof Intl === 'undefined';
-
-  function own(kind, i) {
-    return I18N.dateNames ? I18N.dateNames(kind)[i] : String(i + 1);
-  }
-
-  /** The month's full name. */
-  function month(d, loc) {
-    return name(d, loc, {month: 'long'});
-  }
-
-  /** AM or PM in the language, where the TV's Intl can say it. */
+  /** AM or PM in the language. */
   function dayPeriod(d, loc) {
-    try {
-      var parts = new Intl.DateTimeFormat(loc, {hour: 'numeric', hour12: true}).formatToParts(d);
-      for (var i = 0; i < parts.length; i++) if (parts[i].type === 'dayPeriod') return parts[i].value;
-    } catch (e) { /* older Chromium: no formatToParts */ }
+    var parts = new Intl.DateTimeFormat(loc, {hour: 'numeric', hour12: true}).formatToParts(d);
+    for (var i = 0; i < parts.length; i++) if (parts[i].type === 'dayPeriod') return parts[i].value;
     return d.getHours() < 12 ? 'AM' : 'PM';
   }
 
@@ -194,7 +164,7 @@ var I18N = (function () {
     }
   }
 
-  /** The catalogue for a setting ("auto", "it", "it-IT"…), or for the TV's language with "auto"; "en" when that is neither. */
+  /** The catalogue for a setting ("auto", "it", "it-IT"…), or for the system's language with "auto"; "en" when that is neither. */
   function resolve(setting) {
     if (setting && setting !== 'auto') {
       var code = match(setting.replace('_', '-'));
@@ -216,7 +186,7 @@ var I18N = (function () {
     return code.split('-')[0].toLowerCase();
   }
 
-  /** The BCP 47 tag for dates and numbers: the TV's own country when it is in this language (it-CH…). */
+  /** The BCP 47 tag for dates and numbers: the system's own country when it is in this language (it-CH…). */
   function localeOf(code) {
     if (code === 'en') return 'en-US';
     if (code.indexOf('-') > 0) return code;
@@ -231,7 +201,7 @@ var I18N = (function () {
       lang = resolve(setting);
       catalogue = lang === 'en' ? {} : CATALOGUES[lang] || {};
       locale = localeOf(lang);
-      try { pluralRules = new Intl.PluralRules(locale); } catch (e) { pluralRules = null; }
+      pluralRules = new Intl.PluralRules(locale);
       document.documentElement.lang = locale;
     },
     /** The catalogue in use: "en" or "it". */
@@ -242,8 +212,6 @@ var I18N = (function () {
     locale: function () { return locale; },
     languages: languages,
     languageName: languageName,
-    digits: digits,
-    name: ownDirection,
     tr: tr,
     trf: trf,
     plural: plural,

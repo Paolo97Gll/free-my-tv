@@ -1,5 +1,5 @@
 /*
- * The home screen on a 1920 × 1080 stage, with the Android app's measurements (HomeView): the title and tabs at the top
+ * The home screen on a 1920 × 1080 stage, with the original Free My TV's measurements: the title and tabs at the top
  * left, icon-only glass buttons at the top right, three picks, and the glass shelf at the bottom; ↓ on the shelf opens
  * the drawer (inputs, shortcuts, weather). Light by day, dark from sunset to sunrise.
  * No backdrop-filter: blur is too heavy for a small PC's GPU at 4K. Only transform and opacity animate.
@@ -366,7 +366,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
   transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.3s;
 }
 .tile img { position: absolute; left: 50%; top: 50%; max-width: 76%; max-height: 62%; -webkit-transform: translate(-50%, -50%); transform: translate(-50%, -50%); }
-/* a logo lifted off the TV's icon (home.js): as large as the tile allows */
+/* a logo lifted off the app's icon (home.js): as large as the tile allows */
 .tile img.logo { width: 70%; height: 50%; max-width: none; max-height: none; object-fit: contain; }
 .tile .word {
   position: absolute;
@@ -407,8 +407,6 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* MARK: - Drawer: inputs and shortcuts, weather */
 
-.row-title { position: absolute; top: 494px; font-size: 25px; font-weight: 600; color: #6E6E73; white-space: nowrap; }
-.night .row-title { color: rgba(255, 255, 255, 0.7); }
 
 .glass {
   background: -webkit-linear-gradient(top, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.66));

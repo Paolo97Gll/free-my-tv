@@ -51,6 +51,8 @@ PC before you do it.
 - `linux/electron/`: `main.js` (the window, IPC, About), `launcher.js` (apps from `linux/apps.json` or
   `~/.config/freemytv/apps.json`, one at a time; the window hides while one runs), `cec.js` (HDMI-CEC), `preload.js`
   (all the page may ask of the PC). `linux/padkeys.py`: a controller as keys for apps marked `"keys": true`.
+- Picks (TMDB) open in Stremio when the PC has it (`Data.stremio`, `pickTarget` in home.js): `stremio:///detail/...`
+  with the title's IMDb id, which main.js checks (`STREMIO_LINK`) before adding it to Stremio's command line.
 - Network: only TMDB and Open-Meteo. Don't add network calls without the owner's OK.
 - On-screen text: `tr('English')`, `trf('{n} min ago', {n: 12})`, `plural('plural|one:{n} season|other:{n} seasons', n)`,
   `formatDate('format|h:mm a', at)`. Only English (the code) and Italian ship. After changing text, run

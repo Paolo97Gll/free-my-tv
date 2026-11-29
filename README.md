@@ -9,7 +9,7 @@
 Your PC's apps on a glass shelf, the weather at a glance, and a live sky that follows the real sun over your city.<br>
 Run from the sofa with a game controller or the TV's own remote.
 
-<img src=".github/preview.webp" width="880" alt="The Free My TV home screen: a glass shelf of apps, trending picks, and a drawer with the weather">
+<img src=".github/preview.webp" width="880" alt="The Free My TV home screen on a PC: a glass shelf of apps, shortcuts, and the weather over the live sky">
 
 </div>
 
@@ -23,7 +23,9 @@ kept, tuned to run light on small PCs (an Intel i5-7500T with its HD 630, at 108
   Kodi, Plex HTPC, Jellyfin, Steam, RetroArch, Spotify and a kiosk browser), as Flatpaks or installed packages,
   whichever the PC has. Pick them and their order in *Home Settings* → *Shelf*.
 - **Trending picks.** Three fresh picks every hour from what's trending this week and the latest releases (with a
-  free [TMDB key](#the-tmdb-key)).
+  free [TMDB key](#the-tmdb-key)), from the streaming services you pick in *Home Settings* → *Picks from*. OK opens
+  the title's page in [Stremio](https://www.stremio.com/) (it needs to be installed, with the addons you use), or the
+  service's own app if `apps.json` has one.
 - **Weather, one press away.** The hour-by-hour forecast (or the next 5 days), rain in the next two hours,
   sunrise and sunset, the UV index and the air quality.
 - **A live sky.** Mountains under the sky that's really over your city: the sun as high as it is, the twilights, the
@@ -48,7 +50,7 @@ Tested on Debian 13 with GNOME; other distributions work with the same packages.
    `python3-evdev`) and the system settings below, then builds the app and starts it with your session. The app runs
    from this folder, so keep it where it is:
    ```bash
-   git clone https://github.com/Paolo97Gll/free-my-tv && cd free-my-tv
+   git clone -b feat/linux https://github.com/Paolo97Gll/free-my-tv && cd free-my-tv
    linux/install.sh
    ```
    Fill in `config.properties` first if you want your city and your TMDB key built in (or type them later in

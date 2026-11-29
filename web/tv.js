@@ -38,9 +38,6 @@ var TV = (function () {
       later(done, true);
     },
 
-    /** The TV's inputs: a PC can't switch them, so none (HDMI-CEC still brings the remote's keys). */
-    inputs: function (done) { later(done, []); },
-
     /** The system's settings; done(ok). */
     settings: function (done) {
       if (host) host.settings(function (ok) { if (done) done(!!ok); });
@@ -58,7 +55,7 @@ var TV = (function () {
       try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
     },
 
-    /** Key codes: the arrows, OK, and Back (461 on LG remotes, which CEC adapters also send; Escape works too). */
+    /** Key codes: the arrows, OK, and Back (461, which some HDMI-CEC remotes send; Escape and BrowserBack work too). */
     keys: {left: 37, up: 38, right: 39, down: 40, ok: 13, back: 461}
   };
 })();
